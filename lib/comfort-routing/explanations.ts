@@ -1,4 +1,32 @@
 import type { AnalyzedRouteCandidate } from "@/lib/comfort-routing/types";
+import type { ShadeAnalysisResult } from "@/lib/environment/shade/types";
+
+type ShadeEvidence = Pick<ShadeAnalysisResult, "status" | "summary"> | null | undefined;
+
+// The model divides shaded length by the entire route, including unknown lengths.
+// Its complement is not an observation of sunshine.
+export function describeShade(analysis: ShadeEvidence) {
+  if (analysis?.status === "night") {
+    return { ratio: null, title: "Night at departure", detail: "Building shade not assessed." };
+  }
+  const s = analysis?.summary;
+  if (analysis?.status !== "available" || !s ||
+      ![s.analyzedMeters, s.unknownMeters, s.confidence, s.shadeRatio].every(Number.isFinite) ||
+      s.analyzedMeters <= 0 || s.unknownMeters < 0 || Math.round(s.confidence * 100) <= 0 ||
+      s.confidence > 1 || s.shadeRatio < 0 || s.shadeRatio > 1) {
+    return { ratio: null, title: "Shade unknown", detail: "Not enough building data along this walk." };
+  }
+  if (s.unknownMeters > 0) {
+    const gap = s.unknownMeters < 1 ? "<1" : Math.round(s.unknownMeters);
+    return { ratio: null, title: "Partial shade data", detail: `${gap} m unassessed. Sidewalk shade unknown.` };
+  }
+  return {
+    ratio: s.shadeRatio,
+    title: s.shadeRatio === 0 ? "No building shade detected" :
+      `About ${Math.round(s.shadeRatio * 100) || "<1"}% of the route line in shade`,
+    detail: `Model confidence ${Math.round(s.confidence * 100)}%. Sidewalk shade unknown.`,
+  };
+}
 
 export type RouteExplanation = {
   label: string;
@@ -52,13 +80,13 @@ export function explainComfortRoute({
     }
   }
 
-  const fastestShade = fastest.shadeAnalysis?.summary.shadeRatio;
-  const comfortShade = comfort.shadeAnalysis?.summary.shadeRatio;
-  if (fastestShade !== undefined && comfortShade !== undefined) {
+  const fastestShade = describeShade(fastest.shadeAnalysis).ratio;
+  const comfortShade = describeShade(comfort.shadeAnalysis).ratio;
+  if (fastestShade !== null && comfortShade !== null) {
     const shadeDifference = comfortShade - fastestShade;
     if (Math.abs(shadeDifference) >= ROUTE_EXPLANATION_THRESHOLDS.shadeDifferenceRatio) {
       explanations.push({
-        label: shadeDifference < 0 ? "More winter sun" : "More estimated building shade",
+        label: shadeDifference < 0 ? "Less estimated building shade" : "More estimated building shade",
         priority: 20 + Math.abs(shadeDifference),
       });
     }

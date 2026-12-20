@@ -1,6 +1,8 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
+import { withRequestJournal } from "../lib/observability/requestJournal";
+import { mapLanding } from "../lib/map/mapOrigin";
 import {
   DistributedFixedWindowRateLimiter,
   getEdgeRateLimitPolicy,
@@ -35,6 +37,23 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
+    // Only the public map document needs the origin allowed by the browser tile key.
+    // Do not forward arbitrary query strings, headers or request bodies to another origin.
+    const destination = request.headers.get("sec-fetch-dest");
+    const landing = mapLanding(url);
+    if (landing && (request.method === "GET" || request.method === "HEAD") &&
+        (destination === "document" || destination === "iframe" ||
+         (!destination && request.headers.get("accept")?.includes("text/html")))) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: landing,
+          "Cache-Control": "private, no-store",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
+    }
+
     if (url.pathname === "/_vinext/image") {
       const allowedWidths = [...DEFAULT_DEVICE_SIZES, ...DEFAULT_IMAGE_SIZES];
       const response = await handleImageOptimization(request, {
@@ -47,13 +66,11 @@ const worker = {
       return withSecurityHeaders(response);
     }
 
-    const edgeLimit = await applyEdgeRateLimit(request, env, ctx);
-    if (edgeLimit?.response) return withSecurityHeaders(edgeLimit.response);
-
-    return withSecurityHeaders(
-      await handler.fetch(request, env, ctx),
-      edgeLimit?.headers,
-    );
+    return withRequestJournal(request, env.DB, task => ctx.waitUntil(task), async () => {
+      const edgeLimit = await applyEdgeRateLimit(request, env, ctx);
+      if (edgeLimit?.response) return withSecurityHeaders(edgeLimit.response);
+      return withSecurityHeaders(await handler.fetch(request, env, ctx), edgeLimit?.headers);
+    });
   },
 };
 
@@ -92,6 +109,8 @@ async function applyEdgeRateLimit(
     return { headers: decision.headers };
   } catch {
     console.error(JSON.stringify({
+      service: "comfortos-web",
+      timestamp: new Date().toISOString(),
       event: "distributed_rate_limit_failed",
       scope: policy.scope,
     }));

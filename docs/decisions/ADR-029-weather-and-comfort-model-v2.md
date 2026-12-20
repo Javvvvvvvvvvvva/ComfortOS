@@ -39,6 +39,17 @@ Current observations are eligible from 10 minutes before their timestamp through
 after it. Otherwise, bounded hourly interpolation is used. Wind direction uses circular
 interpolation across north instead of ordinary scalar interpolation.
 
+2026-12-19 freshness addendum: use the NWS primary, then only on missing,
+late, invalid or temperature-less readings inspect at most two distinct
+geolocated alternatives within 25 km. Prefer the closest fresh alternative
+with a temperature. A regional observation is not a street measurement.
+Recompute age on cache hits and expire at the original timestamp +45 minutes.
+Do not send outdated observations to current-condition consumers. A nearby
+hourly forecast is explicitly labeled; neither a forecast nor a successful
+request is proof of a fresh observation or of available weather alerts.
+The visible planner refreshes the same rounded starting point only; no
+new GPS fix or route, no background tracking.
+
 ### Cold pathway
 
 Cold analysis always starts from ambient air temperature. Estimated pedestrian Wind Chill is

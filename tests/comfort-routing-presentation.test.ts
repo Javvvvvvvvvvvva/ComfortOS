@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decideRoutingContext } from "@/lib/comfort-routing/contextualMode";
-import { explainComfortRoute } from "@/lib/comfort-routing/explanations";
+import { describeShade, explainComfortRoute } from "@/lib/comfort-routing/explanations";
 import type { AnalyzedRouteCandidate } from "@/lib/comfort-routing/types";
 import type { WeatherBundle } from "@/lib/weather/types";
 
@@ -219,6 +219,35 @@ test("route explanations omit noise-level changes", () => {
   assert.deepEqual(explanations, []);
 });
 
+test("zero or missing shade evidence is unknown, not a sunny walk", () => {
+  const shade = candidate({wind: 2, headwind: 1, shade: 0, reduction: 0}).shadeAnalysis!;
+  for (const confidence of [0, 0.001, NaN]) {
+    const report = describeShade({...shade, summary: {...shade.summary, confidence}});
+    assert.equal(report.title, "Shade unknown");
+    assert.equal(report.ratio, null);
+    assert.doesNotMatch(report.detail, /%|direct sun/i);
+  }
+  assert.equal(describeShade(null).ratio, null);
+  assert.equal(describeShade({...shade, status: "unavailable"}).ratio, null);
+  assert.equal(describeShade({...shade, status: "night"}).title, "Night at departure");
+  assert.equal(describeShade(shade).title, "No building shade detected");
+});
+
+test("partial, missing or nighttime evidence cannot imply a sunnier or shadier option", () => {
+  const fastest = candidate({wind: 2, headwind: 1, shade: 0, reduction: 0});
+  const comfort = candidate({wind: 2, headwind: 1, shade: 0.3, reduction: 0});
+  assert.equal(explainComfortRoute({fastest, comfort})[0]?.label, "More estimated building shade");
+  assert.match(describeShade(comfort.shadeAnalysis).title, /30% of the route line/);
+  const shade = comfort.shadeAnalysis!;
+  const partial = {...shade, summary: {...shade.summary, analyzedMeters: 560, unknownMeters: 240}};
+  assert.match(describeShade(partial).detail, /240 m unassessed/);
+  for (const shadeAnalysis of [partial, {...shade, status: "night" as const}, null]) {
+    const walk = {...comfort, shadeAnalysis};
+    assert.deepEqual(explainComfortRoute({fastest, comfort: walk}), []);
+    assert.deepEqual(explainComfortRoute({fastest: walk, comfort: fastest}), []);
+  }
+});
+
 function weather({
   temperatureC,
   apparentTemperatureC,
@@ -302,7 +331,11 @@ function candidate({
       meaningfulImprovement: true,
     },
     shadeAnalysis: {
-      summary: { shadeRatio: shade },
+      status: "available",
+      summary: {
+        shadeRatio: shade, confidence: 0.8, unknownMeters: 0, analyzedMeters: 800,
+        shadedMeters: 800 * shade, exposedMeters: 800 * (1 - shade),
+      },
     } as AnalyzedRouteCandidate["shadeAnalysis"],
     windAnalysis: {
       summary: {

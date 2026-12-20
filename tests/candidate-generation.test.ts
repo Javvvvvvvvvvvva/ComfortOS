@@ -8,6 +8,7 @@ import type { ShadeAnalysisRequest } from "@/lib/environment/shade/types";
 import type { WindAnalysisService } from "@/lib/environment/wind/windService";
 import type { WindAnalysisRequest } from "@/lib/environment/wind/types";
 import { calculateCandidateDiversity } from "@/lib/routing/candidates";
+import { closerWalk, displayedWalks } from "@/lib/map/routeDisplay";
 import {
   CorridorWaypointGenerator,
   generateCorridorWaypointAttempts,
@@ -203,6 +204,132 @@ test("comparison service prefilters and bounds environment-analyzed candidate co
   assert.ok((comparison.debug.generation?.generatedCandidates ?? 0) > 2);
 });
 
+test("3D comparison shares the one building read and preserves the 2D ranking", async () => {
+  const source = countingBuildingProvider();
+  const service = makeComparisonService(source);
+  const flat = await service.compareWalkingRoutes(request);
+  const depth = await service.compareWalkingRoutes({...request, includeBuildingView: true});
+  assert.equal(source.calls, 2);
+  assert.equal(flat.buildingView, undefined);
+  assert.deepEqual(depth.buildingView?.blocks, []);
+  assert.equal(depth.fastest.id, flat.fastest.id);
+  assert.equal(depth.comfort.id, flat.comfort.id);
+  assert.deepEqual(depth.comfort.route.geometry, flat.comfort.route.geometry);
+});
+
+test("an overlapping walk with a better endpoint survives outside the comfort shortlist at no extra request", async () => {
+  const coords = Array.from({ length: 36 }, (_, i): [number, number] =>
+    [-93.27 + i * 0.02 / 35, 44.98 + i * 0.01 / 35]);
+  const main = { ...fastestRoute, geometry: { ...fastestRoute.geometry, coordinates: coords } };
+  const other = structuredClone(main);
+  other.id = "closer";
+  other.durationSeconds += 4;
+  other.geometry.coordinates[0] = [-93.27, 44.980135];
+  const source = countingBuildingProvider();
+  const service = makeComparisonService(source, {
+    async getWalkingRoute() { return main; },
+    async getWalkingRouteCandidates() { return { candidates: [main, other] }; },
+  });
+  const input = { ...request, origin: { ...request.origin, latitude: 44.980135 } };
+  const result = await service.compareWalkingRoutes({...input, generationMode: "provider-only"});
+  assert.equal(result.debug.routingUsage?.totalRequests, 2);
+  assert.equal(source.calls, 1);
+  assert.equal(result.debug.generation?.deduplicatedCandidates, 1);
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.comfort.id, main.id);
+  assert.equal(result.fastest.id, main.id);
+  assert.equal(result.pinAlternative?.id, other.id);
+  assert.equal(result.pinAlternative?.comfortAnalysis, undefined);
+  const fit = closerWalk(result, input.origin, input.destination);
+  assert.equal(Math.round(fit!.reduction), 15);
+  assert.equal(displayedWalks(result, fit?.candidate).length, 2);
+  other.durationSeconds += 600;
+  const detour = await service.compareWalkingRoutes({...input, generationMode: "provider-only"});
+  assert.equal(detour.pinAlternative, undefined);
+});
+
+test("equal time and distance cannot replace a different fastest endpoint", async () => {
+  const displaced = structuredClone(fastestRoute);
+  displaced.geometry.coordinates[0][1] += 0.00042;
+  const service = makeComparisonService(countingBuildingProvider(), {
+    async getWalkingRoute() { return fastestRoute; },
+    async getWalkingRouteCandidates() { return { candidates: [displaced] }; },
+  });
+  const result = await service.compareWalkingRoutes({...request, generationMode: "provider-only"});
+  assert.deepEqual(result.fastest.route.geometry, fastestRoute.geometry);
+});
+
+async function originalPinRun({
+  start = 47, preferred = 12, worseEnd = false, duration = 660, fail = false,
+  mode = "enhanced", configured,
+}: {
+  start?: number; preferred?: number; worseEnd?: boolean; duration?: number; fail?: boolean;
+  mode?: "enhanced" | "provider-only"; configured?: number;
+} = {}) {
+  const paths: { points: string[]; bias: string | null; alternatives: boolean }[] = [];
+  const provider = new MapboxWalkingRoutingProvider({
+    accessToken: "pk.test.signature",
+    walkwayBias: configured,
+    fetcher: async input => {
+      const url = new URL(String(input));
+      const points = decodeURIComponent(url.pathname.split("/walking/")[1]).split(";");
+      const bias = url.searchParams.get("walkway_bias");
+      paths.push({ points, bias, alternatives: url.searchParams.get("alternatives") === "true" });
+      const probe = bias === "1";
+      if (probe && fail) return new Response(null, {status: 503});
+      const coordinates = points.map(p => p.split(",").map(Number));
+      coordinates[0][1] += (probe ? preferred : start) / 111195;
+      coordinates[coordinates.length - 1][1] += (probe && worseEnd ? 8 : 7) / 111195;
+      return Response.json({code: "Ok", routes: [{
+        geometry: {type: "LineString", coordinates}, distance: 980, duration: probe ? duration : 660,
+      }]});
+    },
+  });
+  const comparison = await makeComparisonService(countingBuildingProvider(), provider)
+    .compareWalkingRoutes({...request, generationMode: mode, generationPolicy: {
+      maxCandidateAttempts: 4, maxConcurrentCandidateRequests: 3, maxEnvironmentAnalyzedCandidates: 5,
+    }});
+  return {paths, comparison, closer: closerWalk(comparison, request.origin, request.destination)};
+}
+
+test("large start gap uses just one budgeted supplementary walk with unchanged original pins", async () => {
+  const {paths, comparison, closer} = await originalPinRun();
+  assert.equal(paths.length, 6);
+  assert.equal(comparison.debug.routingUsage?.totalRequests, 6);
+  assert.equal(paths.filter(p => p.bias === "1" && p.alternatives).length, 1);
+  assert.equal(paths.filter(p => p.bias !== null).length, 1);
+  for (const p of paths) {
+    assert.equal(p.points[0], "-93.27,44.98");
+    assert.equal(p.points.at(-1), "-93.25,44.99");
+  }
+  assert.ok(closer && comparison.pinAlternative);
+  assert.equal(closer.candidate, comparison.pinAlternative);
+  assert.equal(Math.round(closer.startReduction), 35);
+  assert.equal(Math.round(closer.gaps.end), 7);
+  assert.equal(comparison.pinAlternative.comfortAnalysis, undefined);
+  assert.ok(!comparison.candidates.some(c => c.id === closer.candidate.id));
+  assert.notEqual(comparison.fastest.id, closer.candidate.id);
+});
+
+test("start comparison rejects a tiny gain, unchanged start, worse end, detour or failed request", async () => {
+  for (const opts of [{preferred: 43}, {preferred: 47}, {worseEnd: true}, {duration: 1600}, {fail: true}]) {
+    const {paths, comparison, closer} = await originalPinRun(opts);
+    assert.equal(paths.length, 6);
+    assert.equal(comparison.debug.routingUsage?.failedRequests, opts.fail ? 1 : 0);
+    assert.equal(comparison.pinAlternative, undefined);
+    assert.equal(closer, null);
+    assert.ok(comparison.fastest.route.geometry.coordinates.length > 1);
+  }
+});
+
+test("supplementary preference stays off for short gaps, provider-only or explicit operator bias", async () => {
+  for (const opts of [{start: 34}, {mode: "provider-only" as const}, {configured: 0}]) {
+    const {paths, comparison} = await originalPinRun(opts);
+    assert.ok(paths.every(p => p.bias === (opts.configured === 0 ? "0" : null)));
+    assert.equal(comparison.pinAlternative, undefined);
+  }
+});
+
 test("comparison service reuses one shared building fetch across candidate shade and wind analysis", async () => {
   const buildingProvider = countingBuildingProvider();
   await makeComparisonService(buildingProvider).compareWalkingRoutes({
@@ -371,8 +498,8 @@ function failingBuildingProvider(): BuildingProvider & { calls: number } {
   };
 }
 
-function makeComparisonService(buildingProvider: BuildingProvider) {
-  const routingService = new RoutingService(fakeProvider());
+function makeComparisonService(buildingProvider: BuildingProvider, provider = fakeProvider()) {
+  const routingService = new RoutingService(provider);
   const candidateGenerator = new CompositeCandidateGenerator([
     new ProviderAlternativeGenerator(routingService),
     new CorridorWaypointGenerator(routingService),

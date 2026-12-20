@@ -1,4 +1,5 @@
 import { assertValidCoordinate, isLineStringGeometry } from "@/lib/geo/validation";
+import { recordMapboxRejection } from "@/lib/observability/serverLog";
 import {
   RouteNotFoundError,
   RoutingProviderConfigurationError,
@@ -145,24 +146,28 @@ export class MapboxWalkingRoutingProvider implements RoutingProvider {
     options?: RoutingRequestOptions,
   ): Promise<RouteCandidateSet> {
     validateMapboxRouteRequest(request);
-    const response = await this.fetchRoute(request, true, options);
+    const pinOnly = options?.preferWalkways && this.walkwayBias === undefined && !request.waypoints?.length;
+    const response = await this.fetchRoute(request, true, options, pinOnly ? 1 : this.walkwayBias);
     if (!response.ok) throw mapboxHttpError(response.status);
 
     const payload = (await response.json()) as MapboxDirectionsResponse;
-    return normalizeMapboxRouteCandidatesResponse(payload, this.metadata);
+    const result = normalizeMapboxRouteCandidatesResponse(payload, this.metadata);
+    return pinOnly ? { ...result, candidates: [], pinCandidates: result.candidates } : result;
   }
 
   private async fetchRoute(
     request: RouteRequest,
     alternatives: boolean,
     options?: RoutingRequestOptions,
+    walkwayBias = this.walkwayBias,
   ) {
     const requestSignal = createRoutingRequestSignal(
       options?.signal,
       this.requestTimeoutMs,
     );
     try {
-      return await this.fetcher(this.buildUrl(request, alternatives), {
+      return await this.fetcher(this.buildUrl(request, alternatives, walkwayBias), {
+        cache: "no-store",
         headers: { accept: "application/json" },
         signal: requestSignal.signal,
       });
@@ -173,7 +178,7 @@ export class MapboxWalkingRoutingProvider implements RoutingProvider {
     }
   }
 
-  private buildUrl(request: RouteRequest, alternatives: boolean) {
+  private buildUrl(request: RouteRequest, alternatives: boolean, walkwayBias?: number) {
     const coordinates = [
       request.origin,
       ...(request.waypoints ?? []),
@@ -188,8 +193,8 @@ export class MapboxWalkingRoutingProvider implements RoutingProvider {
     url.searchParams.set("geometries", "geojson");
     url.searchParams.set("steps", "false");
     if (alternatives) url.searchParams.set("waypoints_per_route", "true");
-    if (this.walkwayBias !== undefined) {
-      url.searchParams.set("walkway_bias", String(this.walkwayBias));
+    if (walkwayBias !== undefined) {
+      url.searchParams.set("walkway_bias", String(walkwayBias));
     }
     return url.toString();
   }
@@ -298,6 +303,7 @@ function validateMapboxRouteRequest(request: RouteRequest) {
 }
 
 function mapboxHttpError(status: number) {
+  recordMapboxRejection("directions", status);
   if (status === 401 || status === 403) {
     return new RoutingProviderUnauthorizedError(
       "Mapbox routing authorization failed. Check MAPBOX_ACCESS_TOKEN and token restrictions.",

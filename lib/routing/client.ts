@@ -4,6 +4,21 @@ import type {
 } from "@/lib/comfort-routing/service";
 import type { ComfortRouteComparisonResult } from "@/lib/comfort-routing/types";
 
+// An intermediary can reject the request with an empty body or an HTML page.
+async function routingPayload<T>(response: Response, fallback: string): Promise<T> {
+  const payload = await response.json().catch((error: unknown) => {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    return null;
+  });
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error(fallback);
+  }
+  if (!response.ok) {
+    throw new Error(typeof payload.error === "string" && payload.error.trim() ? payload.error : fallback);
+  }
+  return payload;
+}
+
 export async function requestFastestWalkingRoute(
   request: RouteRequest,
   signal?: AbortSignal,
@@ -18,11 +33,9 @@ export async function requestFastestWalkingRoute(
     cache: "no-store",
   });
 
-  const payload = (await response.json()) as { route?: RouteResult; error?: string };
-
-  if (!response.ok || !payload.route) {
-    throw new Error(payload.error ?? "Unable to calculate a walking route.");
-  }
+  const fallback = "Unable to calculate a walking route. Check both points and try again.";
+  const payload = await routingPayload<{ route?: RouteResult }>(response, fallback);
+  if (!payload.route) throw new Error(fallback);
 
   return payload.route;
 }
@@ -41,14 +54,9 @@ export async function requestComfortRouteComparison(
     cache: "no-store",
   });
 
-  const payload = (await response.json()) as {
-    comparison?: ComfortRouteComparisonResult;
-    error?: string;
-  };
-
-  if (!response.ok || !payload.comparison) {
-    throw new Error(payload.error ?? "Unable to compare walking routes.");
-  }
+  const fallback = "Unable to compare walking routes. Please try again.";
+  const payload = await routingPayload<{ comparison?: ComfortRouteComparisonResult }>(response, fallback);
+  if (!payload.comparison) throw new Error(fallback);
 
   return payload.comparison;
 }

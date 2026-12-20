@@ -65,3 +65,8 @@ Accepted ADRs:
 - `ADR-034-distributed-api-rate-limits.md`
 - `ADR-035-sensitive-location-request-bodies.md`
 - `ADR-036-pwa-first-public-release.md`
+- `ADR-044-predeploy-privacy-and-monitoring.md` (proposed v13 follow-up)
+- `ADR-045-building-view.md`
+- `ADR-046-walking-pin-fit.md`
+- `ADR-047-pedestrian-points.md`
+- `ADR-048-walking-areas.md`

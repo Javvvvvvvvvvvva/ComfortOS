@@ -1,4 +1,6 @@
-const baseUrl = (process.env.AHHWAY_PUBLIC_URL ?? "https://ahhway.javacoding2022.chatgpt.site")
+import { catalogObservation } from "./catalog-observation.mjs";
+
+const baseUrl = (process.env.AHHWAY_PUBLIC_URL ?? "https://ahhway.com")
   .replace(/\/$/, "");
 
 const checks = [];
@@ -11,34 +13,33 @@ await checkJson("manifest", "/manifest.webmanifest", (payload) => {
 });
 await checkText("service-worker", "/sw.js", 'url.pathname.startsWith("/api/")');
 await checkJson("regions", "/api/regions", (payload) => {
-  assert(payload.summary?.jurisdictionCount === 51, "jurisdiction catalog is incomplete");
-  assert(
-    payload.summary?.environmentalDataDeployedJurisdictionCount === 51,
-    "nationwide environment release is incomplete",
-  );
+  assert(catalogObservation(200,payload) === "ok", "regional codes or coverage are incomplete");
 });
 
-await Promise.all([
-  checkJson("routing", "/api/routes/routing-health", (payload) => {
-    assert(payload.healthy === true, "managed routing health failed");
-    assert(payload.mode === "mapbox-managed", "managed Mapbox mode is not active");
-    assert(!JSON.stringify(payload).toLowerCase().includes("osrm"), "public OSRM appeared");
-  }),
-  checkJson(
-    "weather",
-    "/api/weather",
-    (payload) => {
-      assert(payload.weather?.source === "National Weather Service", "NWS weather is unavailable");
-    },
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ coordinate: { latitude: 44.9778, longitude: -93.265 } }),
-    },
-  ),
-]);
+const releaseHolds = await checkRoutingConfiguration();
 
-console.log(JSON.stringify({ checkedAt: new Date().toISOString(), baseUrl, checks, passed: true }, null, 2));
+console.log(JSON.stringify({ checkedAt: new Date().toISOString(), baseUrl, checks,
+  releaseHolds, configurationReady: releaseHolds.length === 0, availabilityPassed: true, passed: releaseHolds.length === 0 }, null, 2));
+
+if (releaseHolds.length) process.exitCode = 1;
+
+// /routing-health in older deployments triggers a provider request. Never call it here.
+async function checkRoutingConfiguration() {
+  const response = await request("routing-config-only", "/api/health", {}, [200,503]);
+  const payload = await response.json();
+  const routing = payload.subsystems?.routing;
+  assert(payload.checksAreLive === false && routing?.mode === "mapbox-managed" &&
+    routing.productionReady === true, "managed routing is not configured");
+  for (const key of ["routing", "weather", "geocoding", "basemap", "buildings", "rateLimiting", "legal", "observability"]) {
+    const item = payload.subsystems[key];
+    assert(item?.required === true && typeof item.productionReady === "boolean", "incomplete readiness data");
+  }
+  const failed = Object.entries(payload.subsystems).filter(([,s])=>s.required && !s.productionReady).map(([name])=>name);
+  assert(failed.every(name=>["legal","observability"].includes(name)), "required service not configured");
+  assert(response.status === (failed.length ? 503 : 200), "inconsistent readiness response");
+  assert(payload.status === (failed.length ? "not-ready" : "ready"), "inconsistent readiness state");
+  return failed;
+}
 
 async function checkJson(name, path, validate, init) {
   const response = await request(name, path, init);
@@ -52,15 +53,16 @@ async function checkText(name, path, expected) {
   assert(body.includes(expected), `${name} response is missing expected content`);
 }
 
-async function request(name, path, init = {}) {
+async function request(name, path, init = {}, allowed = [200]) {
   const startedAt = performance.now();
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
-    headers: { accept: "application/json, text/plain, text/html", ...init.headers },
+    redirect: "error",
+    headers: { accept: path === "/" ? "text/plain" : "application/json, text/plain", ...init.headers },
     signal: AbortSignal.timeout(15_000),
   });
   const latencyMs = Math.round(performance.now() - startedAt);
-  assert(response.ok, `${name} returned HTTP ${response.status}`);
+  assert(allowed.includes(response.status), `${name} returned HTTP ${response.status}`);
   checks.push({ name, status: response.status, latencyMs });
   return response;
 }

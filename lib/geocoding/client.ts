@@ -1,5 +1,6 @@
 import type { Coordinate } from "@/lib/geo/types";
 import type { PlaceResult, PlaceSuggestion } from "@/lib/geocoding/types";
+import { searchArea } from "@/lib/search/searchBehavior";
 
 export async function searchPlaces(
   query: string,
@@ -8,7 +9,7 @@ export async function searchPlaces(
   signal?: AbortSignal,
 ): Promise<PlaceSuggestion[]> {
   const url = new URL("/api/geocoding/search", window.location.origin);
-  const response = await postJson(url, { query, proximity, sessionToken }, signal);
+  const response = await postJson(url, { query, proximity: searchArea(proximity), sessionToken }, signal);
   const payload = (await response.json()) as {
     places?: PlaceSuggestion[];
     error?: string;

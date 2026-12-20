@@ -48,6 +48,7 @@ export type WeatherForecastPoint = {
 };
 
 export type WeatherDataQuality = {
+  alertsAvailable?: boolean;
   currentObservationAgeMinutes: number | null;
   currentObservationFresh: boolean;
   currentObservationStationDistanceMeters: number | null;

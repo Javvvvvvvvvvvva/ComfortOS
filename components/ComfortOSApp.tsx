@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -9,15 +9,29 @@ import {
   ChevronRight,
   ChevronUp,
   Clock3,
+  ExternalLink,
   Gauge,
   Info,
   LocateFixed,
+  MapPin,
+  MapPinPen,
   RotateCcw,
   Search,
 } from "lucide-react";
 import type { Coordinate } from "@/lib/geo/types";
 import type { RouteResult } from "@/lib/routing/types";
-import { formatCoordinate, formatDistance, formatDuration } from "@/lib/geo/format";
+import { formatDetour, formatDistance, formatDuration } from "@/lib/geo/format";
+import { SHOW_GAP_METERS } from "@/lib/routing/endpointFit";
+import { adjustmentGap, closerWalk, displayedWalks, labelPin, pinTradeoff, routeEndpoints } from "@/lib/map/routeDisplay";
+import { gapFootprint } from "@/lib/routing/gapReview";
+import { isValidCoordinate } from "@/lib/geo/validation";
+import { routeTargets, type AccessSelection } from "@/lib/routing/pedestrianAccess";
+import { walkingPoints, type WalkingPoints } from "@/lib/routing/walkAreas";
+import { doorDistances, pinLineGap, type PinReferences } from "@/lib/routing/pinReferences";
+import { visitorGuide } from "@/lib/routing/pinInspection";
+import { stillOffered, venueStart } from "@/lib/routing/venueStart";
+import { preferFlat } from "@/lib/map/buildingView";
+import { mapLanding, MAP_HOME } from "@/lib/map/mapOrigin";
 import {
   requestComfortRouteComparison,
   requestFastestWalkingRoute,
@@ -39,7 +53,8 @@ import {
   shouldRequestSearch,
 } from "@/lib/search/searchBehavior";
 import { requestWeatherBundle } from "@/lib/weather/client";
-import { selectWeatherCoordinate } from "@/lib/weather/location";
+import { OBSERVATION_TTL_MS } from "@/lib/weather/freshness";
+import { coordinateDistanceMeters, selectWeatherCoordinate } from "@/lib/weather/location";
 import type { WeatherBundle } from "@/lib/weather/types";
 import type { ShadeAnalysisResult } from "@/lib/environment/shade/types";
 import type { WindAnalysisResult } from "@/lib/environment/wind/types";
@@ -53,9 +68,19 @@ import type {
 } from "@/lib/comfort-routing/types";
 import { EnvironmentSummary } from "./EnvironmentSummary";
 import { decideRoutingContext } from "@/lib/comfort-routing/contextualMode";
-import { explainComfortRoute } from "@/lib/comfort-routing/explanations";
+import { describeShade, explainComfortRoute } from "@/lib/comfort-routing/explanations";
 import { createRouteEvent, type ComfortRouteEvent } from "@/lib/comfort-routing/events";
 import { PUBLIC_PRODUCT_NAME } from "@/lib/brand";
+
+const pathNotes = {
+  footpath: "within 3 m of a mapped footpath",
+  sidewalk: "within 3 m of a mapped sidewalk",
+  door: "main door mapped, walking link unknown",
+  entry: "a door is mapped nearby, public entry unknown",
+  corner: "several sidewalks meet nearby. Original pin kept",
+  plaza: "inside a mapped pedestrian area",
+  park: "near a mapped footpath and park trail",
+};
 
 const ComfortMap = lazy(async () => {
   const loaded = await import("./ComfortMap");
@@ -63,6 +88,7 @@ const ComfortMap = lazy(async () => {
 });
 
 type SelectionMode = "origin" | "destination";
+type PinEdit = { target: SelectionMode; origin?: Coordinate; destination?: Coordinate };
 type RouteState = "idle" | "loading" | "success" | "error";
 type SearchState = "idle" | "loading" | "success" | "empty" | "error";
 type WeatherState = "idle" | "loading" | "success" | "error";
@@ -86,7 +112,81 @@ type ComfortAnalysisState =
   | { status: "failed"; reason: string };
 const COMFORT_ANALYSIS_TIMEOUT_MS = 12_000;
 
-export function ComfortOSApp() {
+function subscribeViewPreference(notify: () => void) {
+  const preference = matchMedia("(prefers-reduced-motion: reduce)");
+  preference.addEventListener("change", notify);
+  return () => preference.removeEventListener("change", notify);
+}
+
+function defaultBuildings() {
+  const device = navigator as Navigator & { deviceMemory?: number; connection?: {saveData?: boolean} };
+  return !preferFlat({ memory: device.deviceMemory, cores: device.hardwareConcurrency,
+    saveData: device.connection?.saveData, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches });
+}
+
+export function ComfortOSApp({ publicTileToken, allowAreaCheck = false }: { publicTileToken?: string; allowAreaCheck?: boolean }) {
+  // A cached document or an embedded browser may never reach the Worker redirect.
+  // Gate the planner before its first client effect so it cannot load tiles there.
+  const exhibition = useSyncExternalStore(noNavigation, onExhibition, () => false);
+  useEffect(() => {
+    if (onExhibition() && window.self === window.top) window.location.replace(MAP_HOME);
+  }, []);
+  if (exhibition) return (
+    <main className="policy-page">
+      <h1>Ahhway</h1>
+      <a href={MAP_HOME} target="_top" rel="noreferrer">Open the walking map at ahhway.com</a>
+    </main>
+  );
+  return <MapPlanner publicTileToken={publicTileToken} allowAreaCheck={allowAreaCheck} />;
+}
+
+const noNavigation = () => () => {};
+const onExhibition = () => mapLanding(window.location) !== null;
+
+function MapPlanner({ publicTileToken, allowAreaCheck }: { publicTileToken?: string; allowAreaCheck: boolean }) {
+  const [trip, setTrip] = useState(0);
+  const [selectedView, setShowBuildings] = useState<boolean>();
+  const initialView = useSyncExternalStore(subscribeViewPreference, defaultBuildings, () => false);
+  const showBuildings = selectedView ?? initialView;
+  // A reset also discards the old viewport, proximity bias and search session.
+  return <WalkPlanner key={trip} publicTileToken={publicTileToken} allowAreaCheck={allowAreaCheck} onReset={() => setTrip(t => t + 1)}
+    showBuildings={showBuildings} setShowBuildings={setShowBuildings} />;
+}
+
+function PinReferenceLegend({references,endpoint}:{references:PinReferences;endpoint?:Coordinate}) {
+  const gap=endpoint && pinLineGap(references,endpoint);
+  const {kinds,doors}=references;
+  const door=doorDistances(references);
+  return (
+    <div className="pin-reference-legend" role="status">
+      <div>
+        {(kinds.includes("sidewalk") || kinds.includes("survey")) && <span className="sidewalk-key">Sidewalk</span>}
+        {!!references.surfaces?.length && <span className="surface-key">Sidewalk area</span>}
+        {kinds.includes("stairs") && <span className="stairs-key">Steps</span>}
+        {(kinds.includes("footpath") || kinds.includes("fragment") || doors?.some(d=>d.trace)) && <span className="footpath-key">Footpath</span>}
+        {doors && <span className="door-key">{doors.length===1 ? doors[0].main ? "Main door" : "Door" : "Doors"}</span>}
+        {(kinds.includes("census") || kinds.includes("nps")) && <span className="trail-key">Trail</span>}
+        {kinds.includes("path") && <span className="trail-key">Path · may be shared</span>}
+        <a href={references.inventory ? "/data-sources#inspection" : "/data-sources#pin-references"}
+          target="_blank" rel="noopener noreferrer">Sources</a>
+      </div>
+      {gap && (gap.ambiguous ? "Multiple lines nearby. " :
+        <>Route point: {gap.meters<1?"<1 m":"~"+formatDistance(gap.meters)} from a mapped {gap.kind}. </>)}
+      {door && <>Door ~{formatDistance(door.offset)} from original pin. {door.along &&
+        <>Mapped path to sidewalk ~{formatDistance(door.along)}. </>}</>}
+      {doors && doors.length>1 && <>{doors.length} mapped doors. None selected. </>}
+      {doors?.some(d=>d.stairs) && "Steps nearby. "}
+      {references.wider && "Wider map (65–120 m). "}
+      {doors ? "Access unverified. Not part of the route." : references.inventory ?
+        "Map only. Access and connection to the pin unverified." : "No confirmed link to the pin."}
+    </div>
+  );
+}
+
+function WalkPlanner({ publicTileToken, onReset, showBuildings, setShowBuildings, allowAreaCheck }: {
+  publicTileToken?: string; onReset: () => void; allowAreaCheck:boolean;
+  showBuildings: boolean; setShowBuildings: (value: boolean) => void;
+}) {
   const [origin, setOrigin] = useState<PlaceResult | null>(null);
   const [destination, setDestination] = useState<PlaceResult | null>(null);
   const [selectionMode, setSelectionMode] = useState<SelectionMode>("origin");
@@ -103,11 +203,10 @@ export function ComfortOSApp() {
   );
   const [searchState, setSearchState] = useState<SearchState>("idle");
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [focusCoordinate, setFocusCoordinate] = useState<Coordinate | null>(null);
+  const [focusCoordinate, setFocusCoordinate] = useState<(Coordinate & {inspect?:boolean; meeting?:Coordinate}) | null>(null);
   const [mapViewportCenter, setMapViewportCenter] = useState<Coordinate | null>(null);
-  const [currentLocationCoordinate, setCurrentLocationCoordinate] =
-    useState<Coordinate | null>(null);
   const [weather, setWeather] = useState<WeatherBundle | null>(null);
+  const [weatherNow, setWeatherNow] = useState(0);
   const [weatherState, setWeatherState] = useState<WeatherState>("idle");
   const [shadeAnalysis, setShadeAnalysis] = useState<ShadeAnalysisResult | null>(null);
   const [shadeState, setShadeState] = useState<ShadeState>("idle");
@@ -127,18 +226,102 @@ export function ComfortOSApp() {
   const [geolocationStatus, setGeolocationStatus] =
     useState<GeolocationStatus>("idle");
   const [tripEditorOpen, setTripEditorOpen] = useState(true);
+  const [pinEdit, setPinEdit] = useState<PinEdit | null>(null);
+  const [matched, setMatched] = useState<{
+    origin:Coordinate; destination:Coordinate; points:WalkingPoints; checked:boolean;
+  } | null>(null);
+  const [checkingArea, setCheckingArea] = useState(false);
+  const areaPrompt = useRef<HTMLDialogElement>(null);
+  const areaRequest = useRef<AbortController | null>(null);
+  const [requested, setRequested] = useState<AccessSelection>({});
+  const [routed, setRouted] = useState<AccessSelection>({});
+  const [pinChanges, setPinChanges] = useState<string[]>([]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const searchRequestId = useRef(0);
   const routeRequestId = useRef(0);
   const routeAbortController = useRef<AbortController | null>(null);
   const comfortAbortController = useRef<AbortController | null>(null);
+  const locationPrompt = useRef<HTMLDialogElement>(null);
+  const pendingPoint = useRef<AbortController | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const sheet = panel.current;
+    if (!sheet) return;
+    const observer = new ResizeObserver(() => {
+      sheet.parentElement?.style.setProperty("--sheet-height", sheet.offsetHeight + "px");
+    });
+    observer.observe(sheet);
+    return () => {
+      observer.disconnect();
+      pendingPoint.current?.abort();
+      routeAbortController.current?.abort();
+      comfortAbortController.current?.abort();
+      routeRequestId.current += 1;
+    };
+  }, []);
+
+  const startPointRequest = useCallback(() => {
+    pendingPoint.current?.abort();
+    const controller = new AbortController();
+    pendingPoint.current = controller;
+    setGeolocationStatus("idle");
+    return controller.signal;
+  }, []);
 
   const originCoordinate = origin?.coordinate ?? null;
   const destinationCoordinate = destination?.coordinate ?? null;
+  useEffect(() => {
+    if (!originCoordinate || !destinationCoordinate) return;
+    const controller = new AbortController();
+    void walkingPoints(originCoordinate,destinationCoordinate,controller.signal).then(points => {
+      if (!controller.signal.aborted) setMatched({origin:originCoordinate,destination:destinationCoordinate,points,checked:false});
+    });
+    return () => {
+      controller.abort();
+      areaRequest.current?.abort();
+    };
+  }, [originCoordinate,destinationCoordinate]);
+  const current = matched?.origin === originCoordinate && matched.destination === destinationCoordinate ? matched : null;
+  const inspecting=pinEdit?.target ?? (tripEditorOpen && focusCoordinate?.inspect ? selectionMode : null);
+  const references=inspecting ? current?.points[inspecting].references : undefined;
+  const meeting = current && !current.points.origin.option && !current.points.origin.water
+    ? venueStart(origin) : undefined;
+  const choices: AccessSelection = {
+    origin: current?.points.origin.option ?? meeting, destination: current?.points.destination.option,
+  };
+  const outside = current && (!current.points.origin.covered || !current.points.destination.covered);
+  async function checkArea() {
+    areaPrompt.current?.close();
+    if (!allowAreaCheck || !current || !outside || checkingArea) return;
+    const controller = new AbortController();
+    areaRequest.current = controller;
+    setCheckingArea(true);
+    const points = await walkingPoints(current.origin,current.destination,controller.signal,current.points);
+    if (!controller.signal.aborted) {
+      setMatched({...current,points,checked:true});
+      setCheckingArea(false);
+    }
+  }
+  const endpoints = useMemo(() => routeEndpoints(route?.geometry ?? null, originCoordinate, destinationCoordinate),
+    [route, originCoordinate, destinationCoordinate]);
+  const gaps = {
+    origin: adjustmentGap(endpoints.origin, routed.origin),
+    destination: adjustmentGap(endpoints.destination, routed.destination),
+  };
+  const originReview = current?.points.origin.review;
+  const crossing = useMemo(() => !routed.origin && originCoordinate && endpoints.origin?.gapMeters
+    ? gapFootprint(originReview,originCoordinate,endpoints.origin.point) : undefined,
+    [originReview,originCoordinate,endpoints.origin,routed.origin]);
+  const editingOutline = pinEdit?.target === "origin" && !pinEdit.origin ? crossing?.line : undefined;
+  const closer = useMemo(() => current
+    ? closerWalk(routeComparison, originCoordinate, destinationCoordinate, routed, originReview) : null,
+    [routeComparison, originCoordinate, destinationCoordinate, routed, current, originReview]);
+  const walks = useMemo(() => routeComparison ? displayedWalks(routeComparison, closer?.candidate) : [],
+    [routeComparison, closer]);
+  const weatherStart = (tripEditorOpen ? requested : routed).origin;
   const weatherCoordinate = selectWeatherCoordinate({
-    selectedOrigin: originCoordinate,
-    currentLocation: currentLocationCoordinate,
+    selectedOrigin: weatherStart?.kind === "meeting point" ? weatherStart.target : originCoordinate,
   });
   const routingContext =
     routeComparison?.debug.context ??
@@ -149,6 +332,7 @@ export function ComfortOSApp() {
     });
   const rainCoverQuality =
     routeComparison?.debug.capabilities?.rainCover ?? "unavailable";
+  const shadeReport = describeShade(shadeAnalysis);
   const debugMode =
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search).get("debug")
@@ -166,6 +350,12 @@ export function ComfortOSApp() {
   }, []);
 
   const resetAnalysisState = useCallback(() => {
+    areaRequest.current?.abort();
+    setCheckingArea(false);
+    setMatched(null);
+    setRequested({});
+    setRouted({});
+    setPinChanges([]);
     routeAbortController.current?.abort();
     comfortAbortController.current?.abort();
     setRoute(null);
@@ -193,24 +383,52 @@ export function ComfortOSApp() {
     }
 
     const abortController = new AbortController();
-    const timeout = window.setTimeout(async () => {
+    let busy = false;
+    let due = 0;
+    const refresh = async () => {
+      if (document.hidden || abortController.signal.aborted) return;
+      const now = Date.now();
+      setWeatherNow(now);
+      if (busy || now < due) return;
+      busy = true;
+      const first = due === 0;
       try {
-        setWeatherState("loading");
+        if (first) {
+          setWeatherState("loading");
+          setWeather(null);
+        }
         const weatherBundle = await requestWeatherBundle(
           weatherCoordinate,
           abortController.signal,
         );
+        if (abortController.signal.aborted) return;
+        const received = Date.now();
+        const expires = weatherBundle.current
+          ? Date.parse(weatherBundle.current.timestamp) + OBSERVATION_TTL_MS
+          : received + 2 * 60_000;
+        const partial = !weatherBundle.current || !Number.isFinite(weatherBundle.current.temperatureC) ||
+          !weatherBundle.hourlyForecast.length || weatherBundle.quality?.alertsAvailable === false;
+        due = Math.min(received + (partial ? 1 : 5) * 60_000, expires);
+        setWeatherNow(received);
         setWeather(weatherBundle);
         setWeatherState("success");
       } catch {
         if (abortController.signal.aborted) return;
+        due = Date.now() + 60_000;
         setWeather(null);
         setWeatherState("error");
+      } finally {
+        busy = false;
       }
-    }, 0);
+    };
+    const timeout = window.setTimeout(refresh, 0);
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
 
     return () => {
       window.clearTimeout(timeout);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
       abortController.abort();
     };
   }, [weatherCoordinate]);
@@ -234,14 +452,13 @@ export function ComfortOSApp() {
           normalizedQuery,
           mapViewportCenter ??
             originCoordinate ??
-            currentLocationCoordinate ??
             destinationCoordinate ??
             undefined,
           searchSessionToken,
           abortController.signal,
         );
 
-        if (searchRequestId.current !== requestId) return;
+        if (abortController.signal.aborted || searchRequestId.current !== requestId) return;
 
         setPlaces(results);
         setSearchState(results.length > 0 ? "success" : "empty");
@@ -265,7 +482,6 @@ export function ComfortOSApp() {
       abortController.abort();
     };
   }, [
-    currentLocationCoordinate,
     destinationCoordinate,
     mapViewportCenter,
     originCoordinate,
@@ -277,7 +493,7 @@ export function ComfortOSApp() {
     return {
       id: `selected:${coordinate.latitude.toFixed(6)},${coordinate.longitude.toFixed(6)}`,
       name: "Selected point",
-      address: formatCoordinate(coordinate),
+      address: "Map pin",
       coordinate,
       category: "map-selection",
     };
@@ -302,36 +518,62 @@ export function ComfortOSApp() {
 
   const handleMapSelect = useCallback(
     (coordinate: Coordinate) => {
+      if (pinEdit) {
+        if (routeState !== "loading" && isValidCoordinate(coordinate)) {
+          setPinEdit({ ...pinEdit, [pinEdit.target]: coordinate });
+          setError(null);
+        }
+        return;
+      }
       const modeAtSelection = selectionMode;
-      setPlaceForMode(makeSelectedPointPlace(coordinate), modeAtSelection);
+      const pin = makeSelectedPointPlace(coordinate);
+      setPlaceForMode(pin, modeAtSelection);
 
-      const abortController = new AbortController();
-      reverseGeocode(coordinate, abortController.signal)
+      const signal = startPointRequest();
+      reverseGeocode(coordinate, signal)
         .then((place) => {
-          if (place) setPlaceForMode(place, modeAtSelection);
+          if (signal.aborted || !place) return;
+          const updatePoint = modeAtSelection === "origin" ? setOrigin : setDestination;
+          updatePoint(current => labelPin(current, pin, place));
         })
         .catch(() => {
           // Map selection is already usable with raw coordinates.
         });
     },
-    [selectionMode, setPlaceForMode],
+    [selectionMode, setPlaceForMode, startPointRequest, pinEdit, routeState],
   );
 
   const canRoute = Boolean(originCoordinate && destinationCoordinate);
 
   async function calculateRoute() {
-    if (!originCoordinate) {
+    const { start, end, used } = routeTargets(originCoordinate, destinationCoordinate,
+      pinEdit ? routed : requested, pinEdit);
+    if (!stillOffered(used.origin, origin)) {
+      setRequested({});
+      setPinEdit(null);
+      setTripEditorOpen(true);
+      setFocusCoordinate(originCoordinate);
+      setError("That meeting point is no longer available. Review your start before continuing.");
+      return;
+    }
+    if ((used.origin || used.destination) && start && end && coordinateDistanceMeters(start, end) < 5) {
+      setError("These points are too close. Choose different points or use your original pins.");
+      return;
+    }
+    if (!start) {
       setError("Choose an origin first.");
       setRouteState("error");
       return;
     }
 
-    if (!destinationCoordinate) {
+    if (!end) {
       setError("Choose a destination first.");
       setRouteState("error");
       return;
     }
 
+    areaRequest.current?.abort();
+    setCheckingArea(false);
     setRouteState("loading");
     setError(null);
     setTripEditorOpen(false);
@@ -347,30 +589,38 @@ export function ComfortOSApp() {
 
     try {
       const departureTime = new Date().toISOString();
-      setRouteComparison(null);
-      setSelectedCandidateId(null);
-      setShadeAnalysis(null);
-      setShadeState("idle");
-      setWindAnalysis(null);
-      setWindState("idle");
-      setRainAnalysis(null);
-      setRainState("idle");
-      setHeatAnalysis(null);
-      setHeatState("idle");
-      setSnowAnalysis(null);
-      setSnowState("idle");
-      setComfortAnalysis(null);
-      setComfortState("idle");
-      setComfortAnalysisState({ status: "idle" });
-
       const fastestRoute = await requestFastestWalkingRoute({
-        origin: originCoordinate,
-        destination: destinationCoordinate,
+        origin: start,
+        destination: end,
         departureTime,
       }, fastestController.signal);
       if (routeRequestId.current !== requestId) return;
       routeAbortController.current = null;
+      setRequested(used);
+      setRouted(used);
 
+      // Commit the two new pins only once a replacement walk exists.
+      if (pinEdit) {
+        pendingPoint.current?.abort();
+        const changes = [];
+        if (pinEdit.origin && originCoordinate) {
+          setOrigin({ ...makeSelectedPointPlace(start), name: "Adjusted start" });
+          changes.push(`start ~${formatDistance(coordinateDistanceMeters(start, originCoordinate))}`);
+        }
+        if (pinEdit.destination && destinationCoordinate) {
+          setDestination({ ...makeSelectedPointPlace(end), name: "Adjusted end" });
+          changes.push(`end ~${formatDistance(coordinateDistanceMeters(end, destinationCoordinate))}`);
+        }
+        setPinChanges(changes);
+        setPinEdit(null);
+      }
+      setRouteComparison(null);
+      setShadeAnalysis(null);
+      setWindAnalysis(null);
+      setRainAnalysis(null);
+      setHeatAnalysis(null);
+      setSnowAnalysis(null);
+      setComfortAnalysis(null);
       setRoute(fastestRoute);
       setRouteState("success");
       setSelectedCandidateId("fastest-pending");
@@ -402,8 +652,9 @@ export function ComfortOSApp() {
       }, COMFORT_ANALYSIS_TIMEOUT_MS);
 
       requestComfortRouteComparison({
-        origin: originCoordinate,
-        destination: destinationCoordinate,
+        includeBuildingView: showBuildings,
+        origin: start,
+        destination: end,
         departureTime,
         generationMode: "enhanced",
         generationPolicy: {
@@ -483,6 +734,11 @@ export function ComfortOSApp() {
     } catch (routeError) {
       if (routeRequestId.current !== requestId || fastestController.signal.aborted) return;
       routeAbortController.current = null;
+      if (pinEdit) {
+        setRouteState("success");
+        setError("No updated walk available. Adjust the pin or keep your previous walk.");
+        return;
+      }
       setRoute(null);
       setRouteComparison(null);
       setSelectedCandidateId(null);
@@ -504,36 +760,27 @@ export function ComfortOSApp() {
   }
 
   function clearRoute() {
-    routeRequestId.current += 1;
-    comfortAbortController.current?.abort();
-    setOrigin(null);
-    setDestination(null);
-    if (!currentLocationCoordinate) {
-      setWeather(null);
-      setWeatherState("idle");
-    }
-    resetAnalysisState();
-    setSelectionMode("origin");
-    setError(null);
-    setTripEditorOpen(true);
-    setDetailsOpen(false);
-    setSheetExpanded(false);
+    pendingPoint.current?.abort();
+    onReset();
   }
 
   async function selectSearchResult(suggestion: PlaceSuggestion) {
+    const signal = startPointRequest();
     try {
       setSearchState("loading");
       setSearchError(null);
       const place = suggestion.coordinate
         ? { ...suggestion, coordinate: suggestion.coordinate }
-        : await retrievePlace(suggestion.id, searchSessionToken);
+        : await retrievePlace(suggestion.id, searchSessionToken, signal);
 
+      if (signal.aborted) return;
       setPlaceForMode(place);
       setQuery("");
       setPlaces([]);
       setSearchSessionToken(globalThis.crypto.randomUUID());
       setSearchState("idle");
     } catch (searchFailure) {
+      if (signal.aborted) return;
       setSearchState("error");
       setSearchError(
         searchFailure instanceof Error
@@ -554,6 +801,8 @@ export function ComfortOSApp() {
   }
 
   function useCurrentLocation() {
+    locationPrompt.current?.close();
+    const signal = startPointRequest();
     if (!navigator.geolocation) {
       setGeolocationStatus("unavailable");
       return;
@@ -562,19 +811,23 @@ export function ComfortOSApp() {
     setGeolocationStatus("requesting");
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (signal.aborted) return;
         const coordinate = {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
         };
         const currentLocation: PlaceResult = {
-          id: `current:${coordinate.latitude.toFixed(6)},${coordinate.longitude.toFixed(6)}`,
+          id: "device-location",
           name: "Current location",
-          address: formatCoordinate(coordinate),
+          address: "Device location",
           coordinate,
           category: "current-location",
         };
 
-        setCurrentLocationCoordinate(coordinate);
+        setQuery("");
+        setPlaces([]);
+        setSearchState("idle");
+        setSearchError(null);
         routeRequestId.current += 1;
         setOrigin(currentLocation);
         setSelectionMode("destination");
@@ -582,21 +835,9 @@ export function ComfortOSApp() {
         resetAnalysisState();
         setError(null);
         setGeolocationStatus("granted");
-
-        reverseGeocode(coordinate)
-          .then((place) => {
-            if (place) {
-              setOrigin({
-                ...place,
-                name: "Current location",
-              });
-            }
-          })
-          .catch(() => {
-            // Current location remains selected even when reverse lookup fails.
-          });
       },
       (geoError) => {
+        if (signal.aborted) return;
         setGeolocationStatus(statusFromGeolocationError(geoError));
       },
       {
@@ -608,19 +849,34 @@ export function ComfortOSApp() {
   }
 
   const geolocationMessage = messageForGeolocationStatus(geolocationStatus);
+  function focusTripPoint(mode: SelectionMode) {
+    if (routeState==="loading") return;
+    setSelectionMode(mode);
+    const point = mode === "origin" ? originCoordinate : destinationCoordinate;
+    if (!point) {setFocusCoordinate(null);return;}
+    setFocusCoordinate({...point,inspect:true});
+    setSheetExpanded(false);
+  }
   const activePointLabel = selectionMode === "origin" ? "origin" : "destination";
-  const comparisonRouteGeometries =
-    routeComparison?.candidates
-      .filter((candidate) => candidate.role !== "alternative")
+  const comparisonRouteGeometries = useMemo(() =>
+    walks
       .map((candidate) => ({
         id: candidate.id,
         role: candidate.role,
         geometry: candidate.route.geometry,
         selected: candidate.id === selectedCandidateId,
-      })) ?? [];
+      })), [walks, selectedCandidateId]);
+
+  function adjustPin(target: SelectionMode) {
+    setPinEdit(previous => ({ ...previous, target }));
+    setDetailsOpen(false);
+    setSheetExpanded(false);
+    setError(null);
+    panel.current?.scrollTo(0, 0);
+  }
 
   function selectRouteCandidate(candidateId: string) {
-    const candidate = routeComparison?.candidates.find((value) => value.id === candidateId);
+    const candidate = walks.find((value) => value.id === candidateId);
     if (!candidate) return;
 
     setSelectedCandidateId(candidate.id);
@@ -646,13 +902,50 @@ export function ComfortOSApp() {
 
   return (
     <main className="app-shell">
+      {allowAreaCheck && <dialog ref={areaPrompt} className="location-prompt" aria-labelledby="walk-check-title">
+        <h2 id="walk-check-title">Check nearby sidewalks?</h2>
+        <p>For points without local data, Ahhway asks Dresel Systems in Germany for a map area
+          around a roughly 500 m grid cell. This can reveal the neighborhood. The provider logs
+          the area and our server IP for 14 days.</p>
+          <p>No names, addresses or exact pins are included in the query. You can skip this check and use
+          your pins. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy notice</a></p>
+        <div>
+          <button type="button" onClick={() => areaPrompt.current?.close()}>Cancel</button>
+          <button type="button" onClick={() => void checkArea()}>Check once</button>
+        </div>
+      </dialog>}
+      <dialog ref={locationPrompt} className="location-prompt" aria-labelledby="location-title"
+        aria-describedby="location-purpose location-choice">
+        <h2 id="location-title">Use your location for this walk?</h2>
+        <p id="location-purpose">Ahhway uses one precise location as your start. Mapbox sees the map
+          area and receives your trip points when you request a route. The National Weather Service
+          receives a rounded point via Ahhway. Building queries cover the route area.</p>
+        <p id="location-choice">No background tracking. Reset clears this trip. You can search or pick
+          a pin instead. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy notice</a></p>
+        <div>
+          <button type="button" onClick={() => locationPrompt.current?.close()}>Cancel</button>
+          <button type="button" onClick={useCurrentLocation}>Use location once</button>
+        </div>
+      </dialog>
       <Suspense
         fallback={<div className="map-shell map-loading" role="status" aria-label="Loading map" />}
       >
         <ComfortMap
+          accessPreview={tripEditorOpen ? requested : null}
+          missedMeeting={!tripEditorOpen && routed.origin?.kind==="meeting point" &&
+            gaps.origin?.reference==="selected point" ? routed.origin.target : undefined}
+          references={references}
+          gapOutline={editingOutline}
+          pinEdit={pinEdit}
+          publicTileToken={publicTileToken}
+          enabled3D={showBuildings}
+          setEnabled3D={setShowBuildings}
+          buildingView={routeComparison?.buildingView ?? null}
+          comparing={comfortAnalysisState.status === "loading"}
           origin={originCoordinate}
           destination={destinationCoordinate}
           routeGeometry={route?.geometry ?? null}
+          endpoints={endpoints}
           comparisonRouteGeometries={comparisonRouteGeometries}
           shadeAnalysis={shadeAnalysis}
           windAnalysis={windAnalysis}
@@ -664,8 +957,8 @@ export function ComfortOSApp() {
           showRainDebug={showRainDebug}
           showHeatDebug={showHeatDebug}
           showComfortDebug={showComfortDebug}
-          selectionMode={selectionMode}
-          focusCoordinate={focusCoordinate}
+          selectionMode={pinEdit?.target ?? selectionMode}
+          focusCoordinate={tripEditorOpen ? focusCoordinate : null}
           onMapSelect={handleMapSelect}
           onViewportCenterChange={setMapViewportCenter}
         />
@@ -679,10 +972,11 @@ export function ComfortOSApp() {
             <span>the nicer walk</span>
           </span>
         </div>
-        <EnvironmentSummary weather={weather} state={weatherState} />
+        <EnvironmentSummary weather={weather} state={weatherState} now={weatherNow} />
       </section>
 
       <section
+        ref={panel}
         className={`bottom-sheet ${route ? "has-route" : "planning"} ${
           sheetExpanded ? "expanded" : ""
         }`}
@@ -692,7 +986,8 @@ export function ComfortOSApp() {
           <div>
             <p className="eyebrow">A route for right now</p>
             <h2>
-              {route ? "Pick your walk" : origin ? "Where to?" : "Where are we starting?"}
+              {pinEdit ? (pinEdit.target === "origin" ? "Adjust start" : "Adjust end")
+                : route ? "Pick your walk" : origin ? "Where to?" : "Where are we starting?"}
             </h2>
           </div>
           <div className="sheet-tools">
@@ -720,7 +1015,75 @@ export function ComfortOSApp() {
           </div>
         </header>
 
-        {route && !tripEditorOpen ? (
+        <nav className="trip-privacy" aria-label="Privacy policies">
+          <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
+          <a href="/health-privacy" target="_blank" rel="noopener noreferrer">Consumer health data privacy</a>
+        </nav>
+
+        {weather?.alerts[0] ? (
+          <div className="weather-alert" role="alert">
+            <span className="eyebrow">Official weather alert</span>
+            <strong>{weather.alerts[0].event}</strong>
+            <span>{weather.alerts[0].headline ?? "Active NWS alert."}</span>
+          </div>
+        ) : weather?.quality?.alertsAvailable === false || weatherState === "error" ? (
+          <div className="weather-alert" role="status">Weather alerts unavailable.</div>
+        ) : null}
+
+        {!pinEdit && !places.length && (["origin","destination"] as const).map(key=>{
+          const place=key==="origin"?origin:destination;
+          const guide=key==="origin" && meeting ? {url:meeting.guide,label:"Visitor info"}
+            : current?.points[key].option ? undefined : visitorGuide(place);
+          const water=current?.points[key].water;
+          if(!guide && !water)return null;
+          return <p className={water ? "access-note water-note" : "access-note"} key={key}>
+            {key==="origin"?"Start":"End"}: {water && <span role="status">
+              Pin overlaps <a href="/data-sources#inspection" target="_blank" rel="noreferrer">mapped water</a>.
+              Check the pin or bridge.{" "}
+            </span>}
+            {guide && <a className="visitor-guide" href={guide.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+              aria-label={guide.label+" for "+place?.name+" (external)"}>{guide.label} <ExternalLink size={13} aria-hidden="true" /></a>}
+          </p>;
+        })}
+        {pinEdit && (
+          <div className="pin-editor">
+            <div className="pin-actions" role="group" aria-label="Adjust trip points">
+              {(["origin", "destination"] as const).map(key => gaps[key] && (
+                <button key={key} type="button" aria-pressed={pinEdit.target === key}
+                  disabled={routeState === "loading"} onClick={() => adjustPin(key)}>
+                  <span className={`point-dot ${key}-dot`} aria-hidden="true" />
+                  {key === "origin" ? "Start" : "End"}
+                  {pinEdit[key] ? <Check aria-label="Edited" size={16} /> : null}
+                </button>
+              ))}
+            </div>
+            <p role="status">{pinEdit[pinEdit.target] ? "New pin selected. " : ""}
+              {!pinEdit[pinEdit.target] && gaps[pinEdit.target] && <>~{formatDistance(gaps[pinEdit.target]!.meters)} from {gaps[pinEdit.target]!.reference}. </>}
+              {editingOutline && "Orange marks a building in the gap. "}
+              Access unverified.
+            </p>
+            {references && <PinReferenceLegend references={references} endpoint={endpoints[pinEdit.target]?.point} />}
+            <button type="button" className="pin-place" disabled={routeState === "loading"}
+              onClick={() => {
+                const point = endpoints[pinEdit.target]?.point;
+                if (point) setPinEdit({ ...pinEdit, [pinEdit.target]: point });
+                setError(null);
+              }}>
+              <MapPin size={16} aria-hidden="true" />
+              {pinEdit.target === "origin" ? "Move pin to route start" : "Move pin to route end"}
+            </button>
+            <div className="pin-actions">
+              <button type="button" disabled={routeState === "loading"}
+                onClick={() => { setPinEdit(null); setError(null); }}>Cancel</button>
+              <button type="button" className="pin-confirm"
+                disabled={(!pinEdit.origin && !pinEdit.destination) || routeState === "loading"}
+                onClick={calculateRoute}>
+                {routeState === "loading" ? "Updating..." : "Update route"}
+              </button>
+            </div>
+          </div>
+        )}
+        {route && !tripEditorOpen && !pinEdit ? (
           <button
             type="button"
             className="trip-summary"
@@ -749,32 +1112,43 @@ export function ComfortOSApp() {
                 type="button"
                 className={`point-row ${selectionMode === "origin" ? "active" : ""}`}
                 aria-pressed={selectionMode === "origin"}
-                onClick={() => setSelectionMode("origin")}
+                onClick={() => focusTripPoint("origin")}
+                title={origin ? current?.points.origin.references?.doors ? "Show mapped doors near start" :
+                  current?.points.origin.references ? "Show mapped paths near start" : "Zoom to start pin" : undefined}
               >
                 <span className="point-dot origin-dot" aria-hidden="true" />
                 <span>
-                  <span className="point-label">Origin</span>
+                  <span className="point-label">Origin{current?.points.origin.references?.wider ? " · Wider map" :
+                    current?.points.origin.references?.doors ? " · Mapped doors" :
+                    current?.points.origin.references && " · Nearby paths"}</span>
                   <strong>{origin?.name ?? "Pick a starting point"}</strong>
-                  {origin ? <small>{origin.address ?? formatCoordinate(origin.coordinate)}</small> : null}
+                  {origin ? <small>{origin.address ?? "Selected place"}</small> : null}
                 </span>
+                {origin && <MapPinPen size={17} aria-hidden="true" />}
               </button>
               <button
                 type="button"
                 className={`point-row ${selectionMode === "destination" ? "active" : ""}`}
                 aria-pressed={selectionMode === "destination"}
-                onClick={() => setSelectionMode("destination")}
+                onClick={() => focusTripPoint("destination")}
+                title={destination ? current?.points.destination.references?.doors ? "Show mapped doors near end" :
+                  current?.points.destination.references ? "Show mapped paths near end" : "Zoom to end pin" : undefined}
               >
                 <span className="point-dot destination-dot" aria-hidden="true" />
                 <span>
-                  <span className="point-label">Destination</span>
+                  <span className="point-label">Destination{current?.points.destination.references?.wider ? " · Wider map" :
+                    current?.points.destination.references?.doors ? " · Mapped doors" :
+                    current?.points.destination.references && " · Nearby paths"}</span>
                   <strong>{destination?.name ?? "Pick a destination"}</strong>
                   {destination ? (
-                    <small>{destination.address ?? formatCoordinate(destination.coordinate)}</small>
+                    <small>{destination.address ?? "Selected place"}</small>
                   ) : null}
                 </span>
+                {destination && <MapPinPen size={17} aria-hidden="true" />}
               </button>
             </div>
 
+            {references && !places.length && !pinEdit && <PinReferenceLegend references={references} />}
             <label className="sr-only" htmlFor="place-search">
               Search {activePointLabel}
             </label>
@@ -794,7 +1168,8 @@ export function ComfortOSApp() {
               <button
                 type="button"
                 className="location-action"
-                onClick={useCurrentLocation}
+                aria-haspopup="dialog"
+                onClick={() => locationPrompt.current?.showModal()}
                 disabled={geolocationStatus === "requesting"}
                 aria-label="Use current location as origin"
                 title="Use current location"
@@ -810,13 +1185,77 @@ export function ComfortOSApp() {
               {geolocationMessage ? geolocationMessage : null}
             </div>
 
-            {weather?.alerts[0] ? (
-              <div className="weather-alert" role="alert" aria-live="assertive">
-                <span className="eyebrow">Official weather alert</span>
-                <strong>{weather.alerts[0].event}</strong>
-                <span>{weather.alerts[0].headline ?? "Active NWS alert."}</span>
+            {allowAreaCheck && outside && !places.length && routeState !== "loading" && (
+              <button type="button" className="pin-place" disabled={checkingArea} aria-haspopup="dialog"
+                onClick={() => areaPrompt.current?.showModal()}>
+                <MapPin size={16} aria-hidden="true" />
+                {checkingArea ? "Checking sidewalks..." : current.checked ? "Retry sidewalk check" : "Check nearby sidewalks"}
+              </button>
+            )}
+            {current && current.checked && !places.length && (
+              <p role="status" className="access-note">{outside ? "Some map data is unavailable. You can still use your pins."
+                : !choices.origin && !choices.destination ? "No clear walking points found. Your pins are unchanged."
+                : "Nearby map checked. Your pins are unchanged."} © OpenStreetMap contributors.</p>
+            )}
+            {current && !places.length && (["origin","destination"] as const).map(key => {
+              const {context,evidence} = current.points[key];
+              if (current.points[key].references?.doors && inspecting===key) return null;
+              if (context) return <p className="access-note" role="status" key={key}>
+                {key === "origin" ? "Start" : "End"} pin: {current.points[key].references?.doors?.some(d=>d.trace)
+                  ? "mapped footpath between a door and sidewalk" : pathNotes[context]}.
+                {" "}Access unverified. <a href="/data-sources#walk-footpaths">© OpenStreetMap contributors{context==="park" ? " · NPS" : ""}</a>
+              </p>;
+              if (!evidence || evidence.relation === "target") return null;
+              return <p className="access-note" role="status" key={key}>
+                {key === "origin" ? "Start" : "End"} pin: {evidence.relation === "area"
+                  ? "inside a mapped sidewalk area" : evidence.relation === "near"
+                  ? "within 3 m of a mapped sidewalk" : "sidewalk mapped, walking link unclear"}.
+                {" "}Access unverified. <a href={"/data-sources#walk-"+evidence.source}>Source</a>
+              </p>;
+            })}
+            {(!places.length || requested.origin || requested.destination) && (choices.origin || choices.destination) && (
+              <div className="access-choice" role="group" aria-label="Optional walking points">
+                {(["origin", "destination"] as const).map(key => {
+                  const point = choices[key];
+                  return point ? (
+                    <label key={key}>
+                      <input type="checkbox" checked={!!requested[key]} disabled={routeState === "loading"}
+                        aria-describedby={point.kind==="meeting point" ? "meeting-note" : undefined}
+                        onChange={event => {
+                          const checked=event.target.checked;
+                          setRequested({ ...requested, [key]: checked ? point : undefined });
+                          if (point.kind==="meeting point" && originCoordinate) {
+                            setFocusCoordinate(checked ? {...originCoordinate,meeting:point.target} : originCoordinate);
+                          }
+                        }} />
+                      <span>{key === "origin" ? "Start" : "End"} at {point.kind === "meeting point" ? point.label :
+                        <>mapped {point.kind === "entrance" ? "main entrance" :
+                        point.kind === "junction" ? "sidewalk junction" :
+                        point.kind === "sidewalk" && point.evidence === "door-side" ? "sidewalk beside main door" :
+                        point.kind === "footpath" && point.evidence === "between-junctions" ? "path between junctions" :
+                        point.kind}</>}</span>
+                      <span>~{point.kind==="meeting point" ? Math.round(point.meters)+" m" : formatDistance(point.meters)}</span>
+                    </label>
+                  ) : null;
+                })}
+                {meeting && <small id="meeting-note">
+                  {meeting.description} Distance from pin, not a connecting walk. Access unverified.{" "}
+                  <a href="/data-sources#meeting-points" target="_blank" rel="noreferrer">Source</a>
+                </small>}
+                {(!meeting || choices.destination) && <small>From original pins. {Object.values(choices).some(c=>c?.kind==="footpath" && c.evidence==="between-junctions")
+                  ? "Path only. Access, hours and closures unverified." : Object.values(choices).some(choice => choice && choice.kind !== "entrance")
+                  ? "Door access unverified." : "Sidewalk link mapped, access unverified."} Gaps excluded from time. © OpenStreetMap contributors.
+                  {Object.values(choices).some(c=>c?.kind==="footpath" || c?.kind==="plaza path" || (c?.kind==="sidewalk" && c.evidence)) &&
+                    <>{" "}<a href="/data-sources#walk-footpaths">Walking data</a></>}
+                  {current && (["origin","destination"] as const).map(key => {
+                    const info = current.points[key].evidence;
+                    return info?.relation === "target" ? <span key={key}>{" "}
+                      <a href={"/data-sources#walk-"+info.source}>{key === "origin" ? "Start" : "End"} source</a>
+                    </span> : null;
+                  })}
+                </small>}
               </div>
-            ) : null}
+            )}
 
             {places.length > 0 ? (
               <div id="place-results" className="place-results" role="listbox">
@@ -831,9 +1270,7 @@ export function ComfortOSApp() {
                   >
                     <span>{place.name}</span>
                     <small>
-                      {place.address ??
-                        place.category ??
-                        (place.coordinate ? formatCoordinate(place.coordinate) : "Place")}
+                      {place.address ?? place.category ?? "Place"}
                     </small>
                   </button>
                 ))}
@@ -842,11 +1279,65 @@ export function ComfortOSApp() {
           </div>
         ) : null}
 
-        {route && !tripEditorOpen ? (
+        {route && !tripEditorOpen && !pinEdit ? (
           <div className="route-options" aria-label="Route comparison">
+            {(routed.origin || routed.destination) && (
+              <div className="access-result" role="status">
+                {(["origin", "destination"] as const).map(key => {
+                  const chosen = routed[key];
+                  const point = endpoints[key]?.point;
+                  const original = key === "origin" ? originCoordinate : destinationCoordinate;
+                  if (!chosen || !point || !original) return null;
+                  const miss = coordinateDistanceMeters(chosen.target, point);
+                  if (chosen.kind==="meeting point") return <span key={key}>
+                    <strong>{chosen.label}</strong> · ~{Math.round(chosen.meters)} m from the original pin.
+                    {" "}Walk begins {miss < 1 ? "<1 m" : "~" + Math.round(miss) + " m"} from this point{miss > 3 ? " (off target)" : ""}.
+                    {" "}Route start to original pin: ~{Math.round(coordinateDistanceMeters(original,point))} m.
+                  </span>;
+                  return <span key={key}>
+                    <strong>{key === "origin" ? "Start" : "End"}</strong>
+                    {" "}~{formatDistance(coordinateDistanceMeters(original, point))} from pin ·{" "}
+                    {miss < 1 ? "<1 m" : "~" + formatDistance(miss)} from {chosen.kind}
+                    {miss > 3 ? " (off target)" : ""}
+                  </span>;
+                })}
+                <small>Map distances only. Access and path use unverified. Time excludes gaps.</small>
+              </div>
+            )}
+            {pinChanges.length > 0 && (
+              <div className="route-offset" role="status">
+                Last edit: {pinChanges.join(", ")} from the previous pin{pinChanges.length > 1 ? "s" : ""}.
+                Travel between old and new pins is not included.
+              </div>
+            )}
+            {(gaps.origin || gaps.destination) && (
+              <div className="route-offset">
+                <div className="pin-actions">
+                  {(["origin", "destination"] as const).map(key => {
+                    const gap = gaps[key];
+                    return gap ? (
+                      <button key={key} type="button" disabled={comfortAnalysisState.status === "loading"}
+                        onClick={() => adjustPin(key)}>
+                        <MapPinPen size={16} aria-hidden="true" />
+                        <span>{key === "origin" ? "Adjust start" : "Adjust end"} <span className="pin-distance">
+                          {routed[key]?.kind==="meeting point" ? (gap.reference==="original pin" ? "· pin " : "· target ") : ""}
+                          ~{routed[key]?.kind==="meeting point" ? Math.round(gap.meters)+" m" : formatDistance(gap.meters)}</span></span>
+                      </button>
+                    ) : null;
+                  })}
+                </div>
+                {!routed.origin && (!routed.destination || crossing) && <span>
+                  {gaps.origin ? `Walk starts ~${formatDistance(gaps.origin.meters)} from your pin. ` : "Straight-line gap outside the walk. "}
+                  {crossing && "A mapped building lies in this gap. "}
+                  Access unverified; time excludes gaps.
+                </span>}
+              </div>
+            )}
             {routeComparison ? (
               <ComfortRouteCards
                 comparison={routeComparison}
+                walks={walks}
+                closer={closer}
                 selectedCandidateId={selectedCandidateId}
                 contextualRouteLabel={routingContext.routeLabel}
                 onSelect={selectRouteCandidate}
@@ -886,7 +1377,7 @@ export function ComfortOSApp() {
           </div>
         ) : null}
 
-        {route && !tripEditorOpen ? (
+        {route && !tripEditorOpen && !pinEdit ? (
           <button
             type="button"
             className="details-toggle"
@@ -1036,9 +1527,7 @@ export function ComfortOSApp() {
                   {candidate.longestContinuousCoveredMeters === null
                     ? "n/a"
                     : `${Math.round(candidate.longestContinuousCoveredMeters)} m`}
-                  {candidate.waypoint
-                    ? ` · waypoint ${formatCoordinate(candidate.waypoint)}`
-                    : ""}
+                  {candidate.waypoint ? " · via waypoint" : ""}
                 </small>
               ))}
             </div>
@@ -1054,8 +1543,9 @@ export function ComfortOSApp() {
               <>
                 <strong>{formatHeatExposureLabel(heatAnalysis.summary.averageHeatExposure)}</strong>
                 <span>
-                  direct sun {Math.round(heatAnalysis.summary.directSunRatio * 100)}% · estimated
-                  building shade {Math.round(heatAnalysis.summary.shadeRatio * 100)}% · confidence{" "}
+                  {shadeReport.ratio === null && shadeAnalysis?.status !== "night"
+                    ? "Sun exposure uncertain · " : ""}
+                  Heat confidence{" "}
                   {Math.round(heatAnalysis.summary.confidence * 100)}%
                 </span>
                 {showHeatDebug ? (
@@ -1196,17 +1686,8 @@ export function ComfortOSApp() {
             {shadeState === "error" ? <strong>Shade estimate unavailable</strong> : null}
             {shadeAnalysis && shadeState === "success" ? (
               <>
-                <strong>
-                  {shadeAnalysis.status === "night"
-                    ? "Nighttime: no direct sun"
-                    : `Estimated building shade ${Math.round(
-                        shadeAnalysis.summary.shadeRatio * 100,
-                      )}%`}
-                </strong>
-                <span>
-                  {Math.round(shadeAnalysis.coverage.analyzedMeters)} m analyzed ·{" "}
-                  confidence {Math.round(shadeAnalysis.summary.confidence * 100)}%
-                </span>
+                <strong>{shadeReport.title}</strong>
+                <span>{shadeReport.detail}</span>
                 {showShadeDebug ? (
                   <div className="shade-debug-grid">
                     <small>
@@ -1365,20 +1846,22 @@ export function ComfortOSApp() {
 
 function ComfortRouteCards({
   comparison,
+  walks,
+  closer,
   selectedCandidateId,
   contextualRouteLabel,
   onSelect,
 }: {
   comparison: ComfortRouteComparisonResult;
+  walks: AnalyzedRouteCandidate[];
+  closer: ReturnType<typeof closerWalk>;
   selectedCandidateId: string | null;
   contextualRouteLabel: ContextualRouteLabel;
   onSelect: (candidateId: string) => void;
 }) {
   return (
     <>
-      {comparison.candidates
-        .filter((candidate) => candidate.role !== "alternative")
-        .map((candidate) => {
+      {walks.map((candidate) => {
           const explanations =
             candidate.role === "comfort"
               ? contextualRouteLabel === "Stay Dry"
@@ -1403,6 +1886,8 @@ function ComfortRouteCards({
               : [];
           const selected = candidate.id === selectedCandidateId;
           const recommended = candidate.id === comparison.comfort.id;
+          const pinDifference = closer?.candidate.id === candidate.id
+            ? pinTradeoff(candidate, comparison.comfort) : "";
 
           return (
             <button
@@ -1415,29 +1900,35 @@ function ComfortRouteCards({
               onClick={() => onSelect(candidate.id)}
             >
               <span className="route-option-icon" aria-hidden="true">
-                {candidate.role === "comfort" ? <Gauge size={17} /> : <Clock3 size={17} />}
+                {candidate.role === "alternative" ? <MapPin size={17} /> :
+                  candidate.role === "comfort" ? <Gauge size={17} /> : <Clock3 size={17} />}
               </span>
               <span className="route-option-copy">
                 <span className="route-option-top">
                   <span className="route-option-label">
-                    {formatCandidateLabel(candidate, contextualRouteLabel)}
+                    {candidate.role === "alternative" && closer && "selectedTargets" in closer
+                      ? "Closer to selected points" : formatCandidateLabel(candidate, contextualRouteLabel)}
                   </span>
                   {recommended ? <span className="route-recommendation">Recommended</span> : null}
                 </span>
-                {candidate.role === "comfort" ? (
+                {closer?.candidate.id === candidate.id ? (
+                  <span className="route-note-inline">
+                    {!("selectedTargets" in closer) && closer.startReduction >= SHOW_GAP_METERS
+                      ? `Starts ~${formatDistance(closer.startReduction)} closer to your pin`
+                      : `~${formatDistance(closer.reduction)} less total gap${"selectedTargets" in closer ? " to selected points" : ""}`}
+                    {pinDifference ? `, ${pinDifference}` : ""} vs. recommended.
+                  </span>
+                ) : null}
+                {candidate.role === "alternative" ? null : candidate.role === "comfort" ? (
                   <span className="route-tradeoff">
-                    +{formatDuration(candidate.metrics.extraDurationSeconds)} ·{" "}
+                    {formatDetour(candidate.metrics.extraDurationSeconds)} ·{" "}
                     {explanations[0]?.label ?? "Lower environmental exposure"}
                   </span>
                 ) : candidate.role === "fastest-and-comfort" && candidate.status === "complete" ? (
                   <span className="route-note-inline">
-                    {contextualRouteLabel === "Stay Dry"
-                      ? "Fastest is also the driest option we found."
-                      : contextualRouteLabel === "Stay Cool"
-                        ? "Fastest has the lowest estimated heat exposure we found."
-                        : contextualRouteLabel === "Snow Comfort"
-                          ? "Fastest has the lowest estimated winter exposure we found."
-                        : "Fastest is also the most comfortable option right now."}
+                    {comparison.candidates.some(other => other.id !== candidate.id && other.status === "complete")
+                      ? "No clear comfort gain from a detour."
+                      : "No other walk had enough data to compare."}
                   </span>
                 ) : candidate.role === "fastest-and-comfort" ? (
                   <span className="route-note-inline">
@@ -1453,7 +1944,9 @@ function ComfortRouteCards({
                     {explanations.slice(1).map((item) => item.label).join(" · ")}
                   </span>
                 ) : null}
-                {candidate.status !== "complete" ? (
+                {candidate === comparison.pinAlternative ? (
+                  <span className="route-note-inline">Comfort not assessed.</span>
+                ) : candidate.status !== "complete" ? (
                   <span className="route-note-inline">Limited environmental data.</span>
                 ) : null}
               </span>
@@ -1533,6 +2026,7 @@ function formatCandidateLabel(
   candidate: AnalyzedRouteCandidate,
   contextualRouteLabel: ContextualRouteLabel,
 ) {
+  if (candidate.role === "alternative") return "Closer to pins";
   if (candidate.role === "comfort") {
     return contextualRouteLabel === "Comfort" ? "Comfiest" : contextualRouteLabel;
   }
@@ -1590,20 +2084,8 @@ function explainHeatRoute({
     }
   }
 
-  const fastestSun = fastest.heatAnalysis?.summary.directSunRatio;
-  const comfortSun = comfort.heatAnalysis?.summary.directSunRatio;
-  if (
-    typeof fastestSun === "number" &&
-    typeof comfortSun === "number" &&
-    fastestSun - comfortSun >= 0.05
-  ) {
-    explanations.push({
-      label: `${Math.round((fastestSun - comfortSun) * 100)}% less direct sun`,
-    });
-  }
-
-  const fastestShade = fastest.heatAnalysis?.summary.shadeRatio;
-  const comfortShade = comfort.heatAnalysis?.summary.shadeRatio;
+  const fastestShade = describeShade(fastest.shadeAnalysis).ratio;
+  const comfortShade = describeShade(comfort.shadeAnalysis).ratio;
   if (
     typeof fastestShade === "number" &&
     typeof comfortShade === "number" &&

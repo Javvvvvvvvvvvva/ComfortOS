@@ -1,9 +1,11 @@
 import type { SegmentComfortWeather } from "@/lib/comfort/types";
 import type { WeatherBundle, WeatherForecastPoint } from "@/lib/weather/types";
 
-const CURRENT_OBSERVATION_MAX_AGE_MS = 45 * 60 * 1000;
-const CURRENT_OBSERVATION_FUTURE_TOLERANCE_MS = 10 * 60 * 1000;
-const NEAREST_FORECAST_MAX_DISTANCE_MS = 90 * 60 * 1000;
+import {
+  OBSERVATION_TTL_MS as CURRENT_OBSERVATION_MAX_AGE_MS,
+  FUTURE_TOLERANCE_MS as CURRENT_OBSERVATION_FUTURE_TOLERANCE_MS,
+  FORECAST_TOLERANCE_MS as NEAREST_FORECAST_MAX_DISTANCE_MS,
+} from "@/lib/weather/freshness";
 
 export function selectComfortWeatherForTime(
   weatherBundle: WeatherBundle | null | undefined,

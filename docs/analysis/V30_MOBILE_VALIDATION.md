@@ -2,7 +2,7 @@
 
 [Back to the case study](../../README.md) · [Open the public app](https://ahhway.com/)
 
-**20 December 2026 UTC** · Release source `78162a13e18a` · Separate local build of the published web app. This report describes the v30 release, not a test run against the older source in this repository.
+**20 December 2026 UTC** · v30 · The browser checks used a separate build of the release source. The [repository](../../README.md#verify-v30-without-live-provider-calls) now contains the same application code and public assets. Type checking, lint, all 393 tests, the build, worker smoke test and offline walking data checks were repeated on the public source checkout.
 
 ## Browser results
 
@@ -41,7 +41,7 @@ The separate v30 build passed `npm run typecheck`, `npm run lint`, `npm run buil
 - **One comparison input:** a walk computed from the OpenStreetMap pedestrian network, about 961 m at 1.34 m/s. The displayed 12 minutes is an estimate, not a live Mapbox result. No second path was supplied to force a comparison.
 - **Controlled forecast:** cloudy, 52 °F, southerly wind at 6 mph, 65% relative humidity. No overhead cover feed. The shade, comfort and confidence values illustrate the interface, not current conditions or verified sidewalk exposure.
 
-The local provider harness is separate from this snapshot. To manually exercise the public flow, follow steps 1–3 using public places. On the live site, search results, available alternatives, map style, forecast and times may differ.
+The temporary screenshot harness is not part of the application. To manually exercise the public flow, follow steps 1–3 using public places. On the live site, search results, available alternatives, map style, forecast and times may differ.
 
 ## Original pin checks
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatCoordinate, formatDistance, formatDuration } from "@/lib/geo/format";
+import { formatCoordinate, formatDetour, formatDistance, formatDuration } from "@/lib/geo/format";
 import { isValidCoordinate } from "@/lib/geo/validation";
 import {
   inferOsrmMetadata,
@@ -44,6 +44,15 @@ test("formats route distance, duration, and selected coordinates", () => {
     formatCoordinate({ latitude: 44.977753, longitude: -93.265011 }),
     "44.97775, -93.26501",
   );
+});
+
+test("detours cannot round up a tie to a minute of walking", () => {
+  assert.equal(formatDetour(0), "Same time");
+  assert.equal(formatDetour(0.1), "Under 1 min extra");
+  assert.equal(formatDetour(59.9), "Under 1 min extra");
+  assert.equal(formatDetour(60), "+1 min");
+  assert.equal(formatDetour(120), "+2 min");
+  assert.equal(formatDetour(NaN), "Extra time unknown");
 });
 
 test("normalizes an OSRM route response", () => {

@@ -44,6 +44,19 @@ export default defineConfig(async () => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
+    // Vinext imports generated manifests relative to the Worker entry chunk.
+    environments: {
+      rsc: {
+        build: {
+          rolldownOptions: {
+            output: {
+              chunkFileNames: (chunk: { name: string }) => chunk.name === "worker-entry"
+                ? "[name]-[hash].js" : "_next/static/[name]-[hash].js",
+            },
+          },
+        },
+      },
+    },
     server: isCodexSeatbeltSandbox
       ? { watch: { useFsEvents: false, usePolling: true } }
       : undefined,

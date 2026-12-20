@@ -10,8 +10,7 @@ import { CorridorWaypointGenerator } from "@/lib/routing/generators/corridorWayp
 import { ProviderAlternativeGenerator } from "@/lib/routing/generators/providerAlternativeGenerator";
 import { createConfiguredRoutingProvider } from "@/lib/routing/providers/configuredRoutingProvider";
 import { RoutingService, validateRouteRequest } from "@/lib/routing/service";
-import { NwsWeatherProvider } from "@/lib/weather/providers/nwsWeatherProvider";
-import { WeatherService } from "@/lib/weather/service";
+import { serverWeather } from "@/lib/weather/serverWeather";
 import {
   InvalidRouteRequestError,
   RoutingProviderConfigurationError,
@@ -30,12 +29,7 @@ function getComparisonService() {
     createConfiguredBuildingProvider();
   const { provider: coveredFeatureProvider, mode: coveredFeatureProviderMode } =
     createConfiguredCoveredFeatureProvider();
-  const weatherService = new WeatherService(
-    new NwsWeatherProvider({
-      baseUrl: process.env.WEATHER_BASE_URL,
-      userAgent: process.env.WEATHER_USER_AGENT,
-    }),
-  );
+  const weatherService = serverWeather();
   const routingService = new RoutingService(routingProvider);
   const candidateGenerator = new CompositeCandidateGenerator([
     new ProviderAlternativeGenerator(routingService),
@@ -90,6 +84,7 @@ export async function POST(request: Request) {
         Math.round(performance.now() - startedAt),
       candidateCount: comparison.candidates.length,
       managedRoutingRequests: comparison.debug.routingUsage?.totalRequests,
+      buildingQuerySucceeded: comparison.debug.buildings?.querySucceeded,
       limitedData: !comparison.candidates.some(
         (candidate) => candidate.comfortAnalysis?.routeComfortCost.comparable === true,
       ),

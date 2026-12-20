@@ -1,4 +1,5 @@
 import type { Coordinate } from "@/lib/geo/types";
+import { recordMapboxRejection } from "@/lib/observability/serverLog";
 import { assertValidCoordinate } from "@/lib/geo/validation";
 import {
   GeocodingProviderConfigurationError,
@@ -164,10 +165,12 @@ export class MapboxSearchBoxProvider implements GeocodingProvider {
     const request = createRequestSignal(signal, this.requestTimeoutMs);
     try {
       const response = await this.fetcher(url, {
+        cache: "no-store",
         headers: { accept: "application/json" },
         signal: request.signal,
       });
       if (!response.ok) {
+        recordMapboxRejection(url.pathname.endsWith("/reverse") ? "reverse" : "sessions", response.status);
         throw new GeocodingProviderUnavailableError(
           `Managed geocoding request failed with status ${response.status}.`,
         );

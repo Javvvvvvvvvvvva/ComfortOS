@@ -142,6 +142,27 @@ test("public route comparison enforces server weather at route origin", () => {
   assert.equal(request.weatherBundle, undefined);
 });
 
+test("public comparison cannot expand the app's provider budget or override ranking", () => {
+  const input = {
+    origin: ORIGIN, destination: { latitude: 44.9815, longitude: -93.2512 },
+    departureTime: "2026-08-08T18:00:00.000Z",
+    generationPolicy: { maxCandidateAttempts: 30, maxConcurrentCandidateRequests: 20,
+      maxEnvironmentAnalyzedCandidates: 40, offsetDistancesMeters: [1,2,3] },
+    policy: { maxExtraDurationSeconds: 2000 },
+  };
+  const result = enforceServerWeatherForPublicRequest(input);
+  assert.deepEqual(result.generationPolicy, {
+    maxCandidateAttempts: 4, maxConcurrentCandidateRequests: 3,
+    maxEnvironmentAnalyzedCandidates: 5, adaptiveAttempts: false,
+  });
+  assert.equal(result.policy, undefined);
+  const low = enforceServerWeatherForPublicRequest({ ...input, generationMode: "provider-only",
+    generationPolicy: { maxCandidateAttempts: 0, maxConcurrentCandidateRequests: 1 } });
+  assert.equal(low.generationPolicy?.maxCandidateAttempts, 0);
+  assert.equal(low.generationPolicy?.maxConcurrentCandidateRequests, 1);
+  assert.equal(low.generationMode, "provider-only");
+});
+
 test("readiness reports public demos and local stores as not production ready", () => {
   const readiness = evaluateMvpReadiness({
     NODE_ENV: "development",
@@ -180,6 +201,8 @@ test("readiness accepts a managed Phoenix-primary provider set without rain-cove
     GEOCODING_PROVIDER: "mapbox-managed",
     MAPBOX_ACCESS_TOKEN: "pk.test.mapbox-token",
     NEXT_PUBLIC_BASEMAP_PROVIDER: "mapbox-managed",
+    MAPBOX_BROWSER_TILES_VERIFIED: "true",
+    MAPBOX_BROWSER_TILE_TOKEN: "pk.test.public-only",
     WEATHER_USER_AGENT: "ComfortOS/1.0 (https://github.com/Javvvvvvvvvvvva/ComfortOS)",
     BUILDING_PROVIDER: "building-query-service",
     BUILDING_QUERY_SERVICE_URL: "https://environment.example.com",
@@ -190,6 +213,8 @@ test("readiness accepts a managed Phoenix-primary provider set without rain-cove
     DISTRIBUTED_RATE_LIMIT_PROVIDER: "cloudflare-d1",
     RATE_LIMIT_HASH_SALT: "test-only-hash-salt",
     LEGAL_REVIEW_APPROVED: "true",
+    PRIVACY_INBOX_VERIFIED: "true",
+    PRIVACY_REPLY_VERIFIED: "true",
     OBSERVABILITY_PROVIDER: "cloudflare",
     OBSERVABILITY_ALERTS_CONFIGURED: "true",
   });

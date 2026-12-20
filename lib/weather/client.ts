@@ -9,7 +9,10 @@ export async function requestWeatherBundle(
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ coordinate }),
+    body: JSON.stringify({ coordinate: {
+      latitude: Number(coordinate.latitude.toFixed(4)),
+      longitude: Number(coordinate.longitude.toFixed(4)),
+    } }),
     signal,
     cache: "no-store",
   });

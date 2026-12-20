@@ -341,7 +341,7 @@ test("weather service tolerates alert failures when conditions load", async () =
   const provider: WeatherProvider = {
     async getCurrentWeather() {
       return {
-        timestamp: "2026-08-08T17:10:00.000Z",
+        timestamp: new Date().toISOString(),
         temperatureC: 22,
         source: "test",
       };
@@ -356,7 +356,31 @@ test("weather service tolerates alert failures when conditions load", async () =
 
   const bundle = await new WeatherService(provider).getWeatherBundle(MINNEAPOLIS);
   assert.equal(bundle.current?.temperatureC, 22);
+  assert.equal(bundle.quality?.alertsAvailable, false);
   assert.deepEqual(bundle.alerts, []);
+});
+
+test("shared weather never exposes a previous visitor's point or fine-grained station distance", async () => {
+  const observed: Coordinate[] = [];
+  const service = new WeatherService({
+    async getCurrentWeather(point) {
+      observed.push(point);
+      return { timestamp: new Date().toISOString(), temperatureC: 4, source: "test" };
+    },
+    async getHourlyForecast() { return []; },
+    async getActiveAlerts() { return []; },
+  });
+  const a = { latitude: 47.606491, longitude: -122.333141 };
+  const b = { latitude: 47.606481, longitude: -122.333143 };
+  const first = await service.getWeatherBundle(a);
+  const second = await service.getWeatherBundle(b);
+  assert.deepEqual(second.coordinate, b);
+  assert.deepEqual(first.coordinate, a);
+  assert.notEqual(first.coordinate, a);
+  assert.ok(!JSON.stringify(second).includes(String(a.latitude)));
+  assert.deepEqual(observed, [{ latitude: 47.6065, longitude: -122.3331 }]);
+  await service.getWeatherBundle({ ...b, latitude: 47.60631 });
+  assert.equal(observed.length, 2);
 });
 
 function jsonResponse(payload: unknown) {

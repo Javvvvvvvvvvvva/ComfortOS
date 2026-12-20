@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { buildingQueryServiceTimeoutMs } from "@/lib/environment/buildings/providers/configuredBuildingProvider";
 import { createConfiguredRoutingProvider } from "@/lib/routing/providers/configuredRoutingProvider";
 import { RoutingService } from "@/lib/routing/service";
-import { buildMapboxStaticTileUrl } from "@/lib/map/basemap";
+import { evaluateMvpReadiness } from "@/lib/health/readiness";
 import { createRequestId, logServerEvent } from "@/lib/observability/serverLog";
 
 type LiveCheck = {
-  ok: boolean;
+  ok: boolean | null;
+  configured?: boolean;
   latencyMs: number;
   mode: string;
   required: boolean;
@@ -38,7 +39,8 @@ export async function GET(request: Request) {
     checkBasemap(request.signal),
   ]);
   const checks = { routing, weather, buildings, coveredFeatures, basemap };
-  const ready = Object.values(checks).every((check) => !check.required || check.ok);
+  const failed = Object.values(checks).some((check) => check.required && check.ok === false);
+  const ready = !failed && Object.values(checks).every((check) => !check.required || check.ok === true);
 
   logServerEvent(ready ? "info" : "warn", "live_health_complete", {
     requestId,
@@ -52,7 +54,7 @@ export async function GET(request: Request) {
   });
 
   return NextResponse.json(
-    { status: ready ? "ready" : "not-ready", checks },
+    { status: ready ? "ready" : failed ? "not-ready" : "unverified", checks },
     { status: ready ? 200 : 503, headers },
   );
 }
@@ -92,7 +94,15 @@ async function checkCoveredFeatures(signal: AbortSignal): Promise<LiveCheck> {
   }
 }
 
+// Configuration alone cannot prove a live query succeeded.
+function unprobed(key: "routing" | "basemap"): LiveCheck {
+  const state = evaluateMvpReadiness().subsystems[key];
+  return { mode: state.mode, configured: state.productionReady, ok: state.productionReady ? null : false,
+    latencyMs: 0, required: true };
+}
+
 async function checkRouting(signal: AbortSignal): Promise<LiveCheck> {
+  if (process.env.ROUTING_PROVIDER === "mapbox-managed") return unprobed("routing");
   const startedAt = performance.now();
   try {
     const { provider, mode } = createConfiguredRoutingProvider();
@@ -149,28 +159,7 @@ async function checkBuildings(signal: AbortSignal): Promise<LiveCheck> {
 async function checkBasemap(signal: AbortSignal): Promise<LiveCheck> {
   const startedAt = performance.now();
   const mode = process.env.NEXT_PUBLIC_BASEMAP_PROVIDER ?? "osm-community";
-  if (mode === "mapbox-managed") {
-    try {
-      const url = buildMapboxStaticTileUrl({
-        z: 0,
-        x: 0,
-        y: 0,
-        accessToken: process.env.MAPBOX_ACCESS_TOKEN ?? "",
-        baseUrl: process.env.MAPBOX_STYLES_BASE_URL,
-        styleOwner: process.env.MAPBOX_MAP_STYLE_OWNER,
-        styleId: process.env.MAPBOX_MAP_STYLE_ID,
-      });
-      const response = await boundedFetch(url, { signal }, 6_000);
-      return liveCheck(
-        response.ok && (response.headers.get("content-type") ?? "").startsWith("image/"),
-        startedAt,
-        mode,
-        true,
-      );
-    } catch {
-      return liveCheck(false, startedAt, mode, true);
-    }
-  }
+  if (mode === "mapbox-managed") return unprobed("basemap");
 
   const tileUrl = process.env.NEXT_PUBLIC_MAP_TILE_URL_TEMPLATE ?? "";
   if (!tileUrl || mode !== "custom") return liveCheck(false, startedAt, mode, true);

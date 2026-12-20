@@ -1,0 +1,23 @@
+{
+  "reviewed": "2026-12-20T19:10:00Z",
+  "starts": [
+    {
+      "names": ["Maui Arts & Cultural Center", "Maui Arts and Cultural Center"],
+      "label": "Box office walk by the main gate",
+      "description": "Approximate outdoor meeting point, not the gate itself.",
+      "latitude": 20.89356,
+      "longitude": -156.48090,
+      "maxOffset": 140,
+      "guide": "https://mauiarts.org/site-map"
+    },
+    {
+      "names": ["Falls Park"],
+      "label": "West entrance sidewalk, south side",
+      "description": "On Falls Park Dr, not the visitor center. Shared trail nearby.",
+      "latitude": 43.558065,
+      "longitude": -96.725997,
+      "maxOffset": 420,
+      "guide": "https://www.siouxfalls.gov/activities-recreation/parks-trails/directory/parks/falls"
+    }
+  ]
+}

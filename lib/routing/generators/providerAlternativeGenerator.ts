@@ -15,6 +15,7 @@ export class ProviderAlternativeGenerator implements CandidateGenerator {
     context?: CandidateGenerationContext,
   ): Promise<RouteCandidateSet> {
     const candidateSet = await this.routingService.getWalkingRouteCandidates(request, {
+      preferWalkways: context?.preferWalkways,
       signal: context?.signal,
       usageCategory: "candidate",
       usageMetrics: context?.usageMetrics,

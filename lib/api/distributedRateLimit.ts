@@ -92,6 +92,7 @@ export class DistributedFixedWindowRateLimiter {
 }
 
 export function getEdgeRateLimitPolicy(pathname: string): RateLimitPolicy | null {
+  if (pathname === "/api/map/buildings") return API_RATE_LIMITS.buildings;
   if (
     pathname === "/api/geocoding/search" ||
     pathname === "/api/geocoding/retrieve" ||

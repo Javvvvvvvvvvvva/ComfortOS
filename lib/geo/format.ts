@@ -32,6 +32,13 @@ export function formatDuration(seconds: number): string {
     : `${hours} hr ${remainingMinutes} min`;
 }
 
+export function formatDetour(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "Extra time unknown";
+  if (seconds === 0) return "Same time";
+  if (seconds < 60) return "Under 1 min extra";
+  return "+" + formatDuration(seconds);
+}
+
 export function formatCoordinate(coordinate: Coordinate | null): string {
   if (!coordinate) return "Not selected";
 

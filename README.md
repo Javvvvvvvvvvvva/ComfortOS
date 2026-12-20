@@ -17,9 +17,9 @@
 
 *Seattle Central Library to Pike Place Market · v30 web app · Controlled local capture with open map data and a test forecast. The live map, weather and route can differ.*
 
-**Designed and built by [Yoonseo Choi](https://github.com/Javvvvvvvvvvvva).** I started Ahhway with a question: would I walk one block farther to spend less time in the sun? I built the map interface, the route comparison engine and the pipeline that makes building geometry usable during a search.
+**Designed and built by [@Javvvvvvvvvvvva](https://github.com/Javvvvvvvvvvvva).** I started Ahhway with a question: would I walk one block farther to spend less time in the sun? I built the map interface, the route comparison engine and the pipeline that makes building geometry usable during a search.
 
-**Ahhway** is the public web app. **ComfortOS** is the engine and the name of this repository. The deployed app is at **v30**. This repository contains an earlier engineering snapshot plus the v30 case study, screenshots and test notes. It is not a source mirror of the deployment.
+**Ahhway** is the public web app. **ComfortOS** is the engine and the name of this repository. This is the **v30 source**, including the web app, routing and weather services, 3D map, public walking datasets, build tools and tests. Production credentials and private infrastructure are not included.
 
 ## One walk, four departure times
 
@@ -84,13 +84,13 @@ The live routing responses did **not** shrink those gaps. I kept the selected pi
 | :--- | :--- | :--- |
 | [Managed walking benchmark](docs/analysis/STAGE_9_6_MANAGED_ROUTING_VALIDATION.md) | **272 / 272** comparisons completed | Phoenix, Seattle and Minneapolis; routing completion, not recommendation accuracy |
 | [Building archive](docs/analysis/STAGE_11_NATIONWIDE_DATA_ACTIVATION.md) | **186,043,651** building features in **20,758** partitions | Manifests for 50 states and DC; not proof of sidewalk coverage |
-| [v30 release checks](docs/analysis/V30_MOBILE_VALIDATION.md) | **393 / 393** automated tests passed | Separate v30 build, plus browser checks for three mobile profiles |
+| [v30 release checks](docs/analysis/V30_MOBILE_VALIDATION.md) | **393 / 393** automated tests passed | Public source checkout, plus browser checks on a separate v30 build for three mobile profiles |
 
 A forecast cannot confirm ice, snow clearance or whether a covered path is open. Building shadows do not establish which side of the street someone will walk on. Ahhway estimates comfort, not safety or accessibility.
 
 ## Run locally
 
-Use Node.js **22.13+** and npm. These commands run the **repository snapshot**. The managed providers and national building archive are separate services, not bundled demo data.
+Use Node.js **22.13+** and npm. The managed providers and national building archive are separate services, not bundled demo data.
 
 ```bash
 git clone https://github.com/Javvvvvvvvvvvva/ComfortOS.git
@@ -100,13 +100,23 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). See [configuration](.env.example) before using live providers. Keep private credentials on the server. For local checks:
+Open [localhost:3000](http://localhost:3000). Configure your own providers using [.env.example](.env.example) before using live search, routing or weather. Keep private credentials on the server. For managed maps, use a separate, origin-restricted public browser token. Never commit your local settings.
+
+### Verify v30 without live provider calls
+
+From a fresh checkout with dependencies installed, run:
 
 ```bash
 npm run typecheck
 npm run lint
 npm test
+npm run release:audit-secrets
+npm run build
+node --import tsx scripts/smoke-built-worker.mjs
+node --import tsx scripts/verify-walk-areas.ts dist/client
 ```
+
+The worker check uses test providers. The walking data check reads the bundled files for 153 public route pairs across 51 jurisdictions. In the release run, 50 of 306 pins had an optional nearby target and 256 remained unknown. A target is not a verified entrance. See [how v30 checks gaps](docs/decisions/ADR-058-original-gap-review.md).
 
 [Architecture](docs/architecture/ARCHITECTURE_SPEC_V1.md) · [Design](docs/design/DESIGN_GUIDELINES.md) · [Decision records](docs/decisions/README.md) · [Why a PWA](docs/decisions/ADR-036-pwa-first-public-release.md) · [Tests](tests/)
 

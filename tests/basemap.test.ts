@@ -1,41 +1,47 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  buildMapboxStaticTileUrl,
   createBasemapStyle,
-  isValidMapTileCoordinate,
 } from "@/lib/map/basemap";
+import { publicMapToken } from "@/lib/map/tilePolicy";
+import { GET as retiredTiles } from "@/app/api/map/tiles/[z]/[x]/[y]/route";
 
-test("managed basemap keeps Mapbox credentials behind the same-origin tile route", () => {
-  const style = createBasemapStyle({ provider: "mapbox-managed" });
+test("managed maps require a verified dedicated browser key and never proxy tiles", () => {
+  const env = { NODE_ENV: "production" as const, NEXT_PUBLIC_BASEMAP_PROVIDER: "mapbox-managed",
+    MAPBOX_ACCESS_TOKEN: "pk.test.server", MAPBOX_BROWSER_TILE_TOKEN: "pk.test.browser" };
+  assert.equal(publicMapToken(env), undefined);
+  const verified = { ...env, MAPBOX_BROWSER_TILES_VERIFIED: "true" };
+  for (const invalid of ["", env.MAPBOX_ACCESS_TOKEN, "sk.test.secret", "pk.test.path?extra"]) {
+    assert.equal(publicMapToken({ ...verified, MAPBOX_BROWSER_TILE_TOKEN: invalid }), undefined);
+  }
+  assert.equal(publicMapToken({ ...verified, MAPBOX_SEARCH_ACCESS_TOKEN: env.MAPBOX_BROWSER_TILE_TOKEN }), undefined);
+  const style = createBasemapStyle({provider: "mapbox-managed", publicTileToken: publicMapToken(verified)});
   const source = style.sources.basemap;
-
-  assert.equal(source.type, "raster");
-  assert.deepEqual("tiles" in source ? source.tiles : undefined, [
-    "/api/map/tiles/{z}/{x}/{y}",
-  ]);
-  assert.equal("tileSize" in source ? source.tileSize : undefined, 512);
-  assert.equal(JSON.stringify(style).includes("access_token"), false);
+  assert.ok(source.type === "raster" && source.tiles?.[0].startsWith("https://api.mapbox.com/"));
+  assert.ok(source.tiles?.[0].endsWith(env.MAPBOX_BROWSER_TILE_TOKEN));
+  assert.equal(source.tiles?.length, 1);
+  assert.ok(source.tiles?.[0].startsWith("https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/"));
+  assert.equal(source.tileSize, 512);
+  for (const link of ["https://www.mapbox.com/", "https://www.mapbox.com/about/maps/",
+    "https://www.openstreetmap.org/about", "https://www.mapbox.com/map-feedback/"]) {
+    assert.ok(source.attribution?.includes(`href="${link}"`));
+  }
+  assert.ok(!JSON.stringify(style).includes(env.MAPBOX_ACCESS_TOKEN));
+  assert.match(source.attribution ?? "", /mapbox-logo-black.*openstreetmap.org\/about.*map-feedback/);
+  const missing = createBasemapStyle({provider:"mapbox-managed"});
+  assert.doesNotMatch(JSON.stringify(missing), /api\/map\/tiles|api\.mapbox\.com|tile\.openstreetmap/);
+  assert.equal(retiredTiles().status, 410);
 });
 
-test("Mapbox tile URL validation rejects out-of-range coordinates", () => {
-  assert.equal(isValidMapTileCoordinate(0, 0, 0), true);
-  assert.equal(isValidMapTileCoordinate(4, 15, 15), true);
-  assert.equal(isValidMapTileCoordinate(4, 16, 0), false);
-  assert.equal(isValidMapTileCoordinate(23, 0, 0), false);
-});
-
-test("Mapbox tile URL is assembled only on the server helper", () => {
-  const url = buildMapboxStaticTileUrl({
-    z: 12,
-    x: 988,
-    y: 1453,
-    accessToken: "test-token",
+test("managed maps never use a custom proxy or replace mandatory credits with custom text", () => {
+  const style = createBasemapStyle({
+    provider: "mapbox-managed",
+    publicTileToken: "pk.test.fake",
+    tileUrlTemplate: "https://tiles.invalid/{z}/{x}/{y}",
+    attribution: "Additional credit",
   });
-
-  assert.equal(
-    url.origin + url.pathname,
-    "https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/12/988/1453",
-  );
-  assert.equal(url.searchParams.get("access_token"), "test-token");
+  const source = style.sources.basemap;
+  assert.ok(source.type === "raster");
+  assert.doesNotMatch(JSON.stringify(source.tiles), /tiles\.invalid|api\/map\/tiles/);
+  assert.match(source.attribution ?? "", /Mapbox.*OpenStreetMap.*Improve this map.*Additional credit/);
 });

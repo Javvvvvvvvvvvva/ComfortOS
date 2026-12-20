@@ -186,6 +186,8 @@ export type ComfortRouteComparisonDebug = {
 };
 
 export type ComfortRouteComparisonResult = {
+  pinAlternative?: AnalyzedRouteCandidate;
+  buildingView?: import("@/lib/map/buildingView").BuildingView;
   fastest: AnalyzedRouteCandidate;
   comfort: AnalyzedRouteCandidate;
   candidates: AnalyzedRouteCandidate[];

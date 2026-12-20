@@ -8,6 +8,8 @@ import type {
   RouteCandidateComparisonMetrics,
 } from "@/lib/comfort-routing/types";
 import { calculateCandidateDiversity } from "@/lib/routing/candidates";
+import { pickCloser } from "@/lib/routing/endpointFit";
+import type { RouteCandidate, RouteRequest, RouteResult } from "@/lib/routing/types";
 
 export function selectComfortRouteComparison({
   candidates,
@@ -119,6 +121,46 @@ function chooseComfortCandidate(
   return eligible[0] ?? fastest;
 }
 
+// The comfort shortlist intentionally drops near-duplicates. A different
+// endpoint can still matter. Recover at most one walk, outside that ranking.
+export function findPinAlternative(
+  comparison: ComfortRouteComparisonResult,
+  generated: RouteCandidate[],
+  request: RouteRequest,
+): AnalyzedRouteCandidate | undefined {
+  const ranked = new Set(comparison.candidates.map(c => c.id));
+  const pool = generated.filter(route => !ranked.has(route.id) &&
+    route.durationSeconds >= comparison.fastest.route.durationSeconds &&
+    detourMetrics(route, comparison.fastest.route, comparison.policy).detourEligible);
+  if (!pool.length) return;
+  const fit = pickCloser(comparison.comfort.route, [
+    ...comparison.candidates.filter(c => c.metrics.detourEligible),
+    ...pool.map(route => ({route})),
+  ], request.origin, request.destination);
+  const route = fit?.candidate.route;
+  if (!route || ranked.has(route.id)) return;
+  const candidate = { id: route.id, route, status: "partial" as const, routeOverlapRatio: 0 };
+  const metrics = buildCandidateMetrics(candidate, comparison.fastest, null, comparison.policy);
+  return { ...candidate, role: "alternative", routeOverlapRatio: metrics.overlapWithFastest,
+    metrics: { ...metrics, routeOverlapRatio: metrics.overlapWithFastest } };
+}
+
+function detourMetrics(
+  route: RouteResult,
+  fastest: RouteResult,
+  policy: ComfortRouteRerankingPolicy,
+) {
+  const extraDurationSeconds = Math.max(0, route.durationSeconds - fastest.durationSeconds);
+  const extraDistanceMeters = Math.max(0, route.distanceMeters - fastest.distanceMeters);
+  const durationRatio = fastest.durationSeconds > 0 ? extraDurationSeconds / fastest.durationSeconds : 0;
+  const distanceRatio = fastest.distanceMeters > 0 ? extraDistanceMeters / fastest.distanceMeters : 0;
+  return {
+    extraDurationSeconds, extraDistanceMeters,
+    detourEligible: extraDurationSeconds <= policy.maxExtraDurationSeconds &&
+      durationRatio <= policy.maxExtraDurationRatio && distanceRatio <= policy.maxExtraDistanceRatio,
+  };
+}
+
 function buildCandidateMetrics(
   candidate: Omit<AnalyzedRouteCandidate, "role" | "metrics">,
   fastest: Omit<AnalyzedRouteCandidate, "role" | "metrics">,
@@ -126,20 +168,8 @@ function buildCandidateMetrics(
   policy: ComfortRouteRerankingPolicy,
 ): RouteCandidateComparisonMetrics {
   const diversity = calculateCandidateDiversity(candidate.route, fastest.route);
-  const extraDurationSeconds = Math.max(
-    0,
-    candidate.route.durationSeconds - fastest.route.durationSeconds,
-  );
-  const extraDistanceMeters = Math.max(
-    0,
-    candidate.route.distanceMeters - fastest.route.distanceMeters,
-  );
-  const durationRatio =
-    fastest.route.durationSeconds > 0
-      ? extraDurationSeconds / fastest.route.durationSeconds
-      : 0;
-  const distanceRatio =
-    fastest.route.distanceMeters > 0 ? extraDistanceMeters / fastest.route.distanceMeters : 0;
+  const { extraDurationSeconds, extraDistanceMeters, detourEligible } =
+    detourMetrics(candidate.route, fastest.route, policy);
   const cost = candidate.comfortAnalysis?.routeComfortCost;
   const environmentalCostReductionRatio =
     fastestCost !== null && fastestCost > 0 && cost?.comparable
@@ -147,11 +177,6 @@ function buildCandidateMetrics(
       : candidate.id === fastest.id && cost?.comparable
         ? 0
         : 0;
-  const detourEligible =
-    candidate.id === fastest.id ||
-    (extraDurationSeconds <= policy.maxExtraDurationSeconds &&
-      durationRatio <= policy.maxExtraDurationRatio &&
-      distanceRatio <= policy.maxExtraDistanceRatio);
   const meaningfulImprovement =
     candidate.id === fastest.id ||
     environmentalCostReductionRatio >= policy.minEnvironmentalCostReductionRatio;
@@ -164,7 +189,7 @@ function buildCandidateMetrics(
     extraDurationSeconds,
     extraDistanceMeters,
     environmentalCostReductionRatio,
-    detourEligible,
+    detourEligible: candidate.id === fastest.id || detourEligible,
     meaningfulImprovement,
   };
 }

@@ -2,11 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { searchArea } from "@/lib/search/searchBehavior";
 import {
   parseCoordinateBody,
   parseOptionalBodyString,
   requireJsonObject,
 } from "@/lib/api/locationRequestBody";
+
+test("search proximity omits device-level precision without moving the walking endpoint", () => {
+  const point = { latitude: 47.6065243, longitude: -122.3331447 };
+  assert.deepEqual(searchArea(point), {latitude: 47.61, longitude: -122.33});
+  assert.deepEqual(point, {latitude: 47.6065243, longitude: -122.3331447});
+  assert.equal(searchArea(), undefined);
+});
 
 test("location request bodies accept only finite valid coordinates", () => {
   assert.deepEqual(

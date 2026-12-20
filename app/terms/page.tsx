@@ -11,6 +11,7 @@ export default function TermsPage() {
   return (
     <PolicyPage
       eyebrow="Service terms"
+      updated="December 19, 2026"
       title="Comfort guidance, not a safety guarantee"
       summary={`${PUBLIC_PRODUCT_NAME} compares estimated outdoor exposure along walking routes. It is not emergency guidance, medical advice, or turn-by-turn navigation.`}
     >
@@ -46,6 +47,9 @@ export default function TermsPage() {
           Maps, routes, places, weather, and geographic features are supplied by third-party
           providers. Their availability, attribution, and terms also apply to those portions
           of the experience.
+          {" "}See <a href="https://www.mapbox.com/legal/product-terms">Mapbox terms</a> and our{" "}
+          <a href="/privacy">privacy notice</a>. Do not automate searches, scrape results
+          or download routes in bulk.
         </p>
       </PolicySection>
     </PolicyPage>

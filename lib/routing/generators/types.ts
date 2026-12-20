@@ -36,6 +36,7 @@ export const DEFAULT_CANDIDATE_GENERATION_POLICY: CandidateGenerationPolicy = {
 
 export type CandidateGenerationContext = {
   fastestRoute?: RouteResult;
+  preferWalkways?: boolean;
   policy?: Partial<CandidateGenerationPolicy>;
   signal?: AbortSignal;
   usageMetrics?: RoutingUsageMetrics;

@@ -1,5 +1,7 @@
 import type { Coordinate } from "@/lib/geo/types";
 import { coordinateDistanceMeters } from "@/lib/weather/location";
+import { isValidCoordinate } from "@/lib/geo/validation";
+import { freshObservation, observationAge } from "@/lib/weather/freshness";
 import {
   fahrenheitToCelsius,
   directionToDegrees,
@@ -18,8 +20,10 @@ import { classifyPrecipitationType } from "@/lib/weather/precipitation";
 const DEFAULT_BASE_URL = "https://api.weather.gov";
 const DEFAULT_USER_AGENT =
   "ComfortOS Stage 1 (contact: replace-with-project-contact)";
-const REQUEST_TIMEOUT_MS = 10000;
+// Metadata + station list + primary + fallbacks must fit the 12 s comparison budget.
+const REQUEST_TIMEOUT_MS = 3500;
 const POINT_METADATA_TTL_MS = 5 * 60 * 1000;
+class TransientNwsError extends Error {}
 const WEATHER_SOURCE = "National Weather Service";
 
 type JsonRecord = Record<string, unknown>;
@@ -59,13 +63,23 @@ export class NwsWeatherProvider implements WeatherProvider {
 
   async getCurrentWeather(coordinate: Coordinate): Promise<WeatherSnapshot> {
     const point = await this.getPointMetadata(coordinate);
-    const station = await this.getNearestStation(point.observationStations);
-    const response = await this.fetchJson(`${station.url}/observations/latest`);
-    return addObservationQuality(
-      normalizeNwsObservationResponse(response),
-      coordinate,
-      station,
-    );
+    const [nearest, ...nearby] = await this.getStations(point.observationStations, coordinate);
+    const observe = async (station: NwsStation, timeoutMs: number) => {
+      const response = await this.fetchJson(`${station.url}/observations/latest`, timeoutMs);
+      const snapshot = normalizeNwsObservationResponse(response);
+      if (observationAge(snapshot, Date.now()) === null) throw new Error("Invalid observation time.");
+      return addObservationQuality(snapshot, coordinate, station);
+    };
+    const first = await observe(nearest, 2200).catch(() => null);
+    if (first && freshObservation(first, Date.now()) && Number.isFinite(first.temperatureC)) return first;
+
+    // Only race the two closest local alternatives when the first reading is inadequate.
+    const readings = await Promise.all(nearby.map(station => observe(station, 1800).catch(() => null)));
+    const valid = [first, ...readings].filter((s): s is WeatherSnapshot => s !== null);
+    const fresh = valid.filter(s => freshObservation(s, Date.now()));
+    const best = fresh.find(s => Number.isFinite(s.temperatureC)) ?? fresh[0] ?? valid[0];
+    if (!best) throw new Error("Live conditions unavailable.");
+    return best;
   }
 
   async getHourlyForecast(coordinate: Coordinate): Promise<WeatherForecastPoint[]> {
@@ -82,7 +96,7 @@ export class NwsWeatherProvider implements WeatherProvider {
   async getActiveAlerts(coordinate: Coordinate): Promise<WeatherAlert[]> {
     const lat = coordinate.latitude.toFixed(4);
     const lon = coordinate.longitude.toFixed(4);
-    const response = await this.fetchJson(`/alerts/active?point=${lat},${lon}`);
+    const response = await this.fetchCritical(`/alerts/active?point=${lat},${lon}`);
     return normalizeNwsAlertResponse(response);
   }
 
@@ -90,10 +104,17 @@ export class NwsWeatherProvider implements WeatherProvider {
     const lat = coordinate.latitude.toFixed(4);
     const lon = coordinate.longitude.toFixed(4);
     const key = `${lat},${lon}`;
+    const now = Date.now();
+    for (const [id, item] of this.pointMetadataCache) {
+      if (item.expiresAt <= now) this.pointMetadataCache.delete(id);
+    }
     const cached = this.pointMetadataCache.get(key);
-    if (cached && cached.expiresAt > Date.now()) return cached.promise;
+    if (cached) return cached.promise;
 
-    const promise = this.fetchJson(`/points/${key}`).then(normalizeNwsPointResponse);
+    const promise = this.fetchCritical(`/points/${key}`).then(normalizeNwsPointResponse);
+    if (this.pointMetadataCache.size >= 128) {
+      this.pointMetadataCache.delete(this.pointMetadataCache.keys().next().value!);
+    }
     this.pointMetadataCache.set(key, {
       expiresAt: Date.now() + POINT_METADATA_TTL_MS,
       promise,
@@ -102,31 +123,53 @@ export class NwsWeatherProvider implements WeatherProvider {
     try {
       return await promise;
     } catch (error) {
-      this.pointMetadataCache.delete(key);
+      if (this.pointMetadataCache.get(key)?.promise === promise) this.pointMetadataCache.delete(key);
       throw error;
     }
   }
 
-  private async getNearestStation(stationsUrl: string): Promise<NwsStation> {
-    const response = await this.fetchJson(stationsUrl);
+  private async getStations(stationsUrl: string, coordinate: Coordinate): Promise<NwsStation[]> {
+    const response = await this.fetchJson(stationsUrl, 2000);
     const features = getArray(getRecord(response).features);
-    const firstStation = getRecord(features[0]);
-    const stationUrl = asString(firstStation.id);
-
-    if (!stationUrl) throw new Error("Live conditions unavailable.");
-    return {
-      url: stationUrl,
-      id: stationUrl.split("/").at(-1),
-      coordinate: featureCoordinate(firstStation),
-    };
+    const seen = new Set<string>();
+    const prefix = this.baseUrl + "/stations/";
+    const stations = features.flatMap((feature, index) => {
+      const item = getRecordOrNull(feature);
+      if (!item) return [];
+      const url = asString(item.id)?.replace(/\/$/, "");
+      if (!url || !url.startsWith(prefix) ||
+          !/^[a-z\d_-]+$/i.test(url.slice(prefix.length)) || seen.has(url)) return [];
+      const position = featureCoordinate(item);
+      if (position && !isValidCoordinate(position)) return [];
+      const distance = position ? coordinateDistanceMeters(coordinate, position) : Infinity;
+      if (index !== 0 && distance > 25_000) return [];
+      seen.add(url);
+      return [{ url, id: url.split("/").at(-1), coordinate: position, distance, index }];
+    });
+    if (!stations.length) throw new Error("Live conditions unavailable.");
+    return stations.sort((a, b) => Number(b.index === 0) - Number(a.index === 0) ||
+      a.distance - b.distance).slice(0, 3);
   }
 
-  private async fetchJson(pathOrUrl: string) {
+  // A single slow metadata request can otherwise lose both observation and
+  // forecast. Share the original deadline; never retry rate limits or bad data.
+  private async fetchCritical(url: string) {
+    const started = Date.now();
+    try {
+      return await this.fetchJson(url, 1700);
+    } catch (error) {
+      const remaining = REQUEST_TIMEOUT_MS - (Date.now() - started);
+      if (!(error instanceof TransientNwsError) || remaining < 250) throw error;
+      return this.fetchJson(url, Math.min(remaining, 1800));
+    }
+  }
+
+  private async fetchJson(pathOrUrl: string, timeoutMs = REQUEST_TIMEOUT_MS) {
     const url = pathOrUrl.startsWith("http")
       ? pathOrUrl
       : `${this.baseUrl}${pathOrUrl.startsWith("/") ? "" : "/"}${pathOrUrl}`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const response = await this.fetcher(url, {
@@ -138,6 +181,9 @@ export class NwsWeatherProvider implements WeatherProvider {
       });
 
       if (!response.ok) {
+        if ([502, 503, 504].includes(response.status) && !response.headers.has("retry-after")) {
+          throw new TransientNwsError("Live conditions unavailable.");
+        }
         throw new Error(
           response.status === 404
             ? "Live conditions unavailable for this location."
@@ -147,6 +193,9 @@ export class NwsWeatherProvider implements WeatherProvider {
 
       return (await response.json()) as unknown;
     } catch (error) {
+      if (controller.signal.aborted || error instanceof TransientNwsError || error instanceof TypeError) {
+        throw new TransientNwsError("Live conditions unavailable.");
+      }
       if (error instanceof Error && error.message.includes("location")) throw error;
       throw new Error("Live conditions unavailable.");
     } finally {
@@ -299,7 +348,8 @@ function addObservationQuality(
 }
 
 export function normalizeNwsAlertResponse(response: unknown): WeatherAlert[] {
-  const features = getArray(getRecord(response).features);
+  const features = getRecord(response).features;
+  if (!Array.isArray(features)) throw new Error("Malformed NWS alert response.");
 
   return features.map((feature, index) => {
     const item = getRecord(feature);

@@ -1,0 +1,200 @@
+{
+  "checked": "2026-12-20T18:10:08Z",
+  "guides": [
+    {
+      "name": "Anchorage Museum",
+      "latitude": 61.2159,
+      "longitude": -149.8851,
+      "url": "https://www.anchoragemuseum.org/visit/access/museum-access/"
+    },
+    {
+      "name": "Noel Wien Library",
+      "latitude": 64.8381,
+      "longitude": -147.7237,
+      "url": "https://fnsb.gov/613/Noel-Wien-Public-Library",
+      "aliases": [
+        "Noel Wien Public Library"
+      ]
+    },
+    {
+      "name": "Himmel Park",
+      "latitude": 32.2145,
+      "longitude": -110.9409,
+      "url": "https://www.tucsonaz.gov/Departments/Parks-and-Recreation/Parks/Himmel-Park"
+    },
+    {
+      "name": "Creekmore Park",
+      "latitude": 35.3777,
+      "longitude": -94.397,
+      "url": "https://www.discoverfortsmith.com/listing/creekmore-park/329/",
+      "label": "Tourism guide"
+    },
+    {
+      "name": "Silver Lake Park",
+      "latitude": 39.1716,
+      "longitude": -75.5265,
+      "url": "https://cityofdover.recdesk.com/Community/Facility/Detail?facilityId=1"
+    },
+    {
+      "name": "White House",
+      "latitude": 38.8977,
+      "longitude": -77.0365,
+      "url": "https://www.nps.gov/whho/planyourvisit/directions.htm",
+      "label": "NPS visitor directions"
+    },
+    {
+      "name": "Lincoln Memorial",
+      "latitude": 38.8893,
+      "longitude": -77.0502,
+      "url": "https://www.nps.gov/linc/planyourvisit/accessibility.htm"
+    },
+    {
+      "name": "Congressional Cemetery",
+      "latitude": 38.8815,
+      "longitude": -76.9779,
+      "url": "https://congressionalcemetery.org/rules-regulations/"
+    },
+    {
+      "name": "Springfield Village Park",
+      "latitude": 33.4817,
+      "longitude": -81.9673,
+      "url": "https://www.visitaugusta.com/listing/springfield-village-park/49/",
+      "label": "Tourism guide"
+    },
+    {
+      "name": "Queen Kaahumanu Center",
+      "latitude": 20.8883,
+      "longitude": -156.4772,
+      "url": "https://queenkaahumanucenter.com/about/",
+      "aliases": [
+        "Queen Kaʻahumanu Center"
+      ]
+    },
+    {
+      "name": "Albertsons Stadium",
+      "latitude": 43.6028,
+      "longitude": -116.1958,
+      "url": "https://broncosports.com/sports/2025/8/12/albertsons-stadium-fan-guide"
+    },
+    {
+      "name": "Sunset Park",
+      "latitude": 37.963,
+      "longitude": -87.5745,
+      "url": "https://www.walkbikeevv.org/parks",
+      "label": "Trails coalition"
+    },
+    {
+      "name": "Shreveport Festival Plaza",
+      "latitude": 32.5148,
+      "longitude": -93.7488,
+      "url": "https://myspar.org/369/Festival-Plaza",
+      "aliases": [
+        "Festival Plaza"
+      ]
+    },
+    {
+      "name": "Riverview Park",
+      "latitude": 32.5184,
+      "longitude": -93.7437,
+      "url": "https://www.myspar.org/340/Riverview-Park"
+    },
+    {
+      "name": "Cascade Park",
+      "latitude": 44.817,
+      "longitude": -68.752,
+      "url": "https://bangorme.myrec.com/info/facilities/details.aspx?FacilityID=8712"
+    },
+    {
+      "name": "Potter Park Zoo",
+      "latitude": 42.7166,
+      "longitude": -84.5293,
+      "url": "https://potterparkzoo.org/plan-your-visit/"
+    },
+    {
+      "name": "North Park",
+      "latitude": 45.7931,
+      "longitude": -108.5085,
+      "url": "https://www.billingsparks.org/location/north/"
+    },
+    {
+      "name": "Grand Island Public Library",
+      "latitude": 40.9218,
+      "longitude": -98.3414,
+      "url": "https://www.gilibrary.org/page/hours-and-contact-info"
+    },
+    {
+      "name": "Stolley Park",
+      "latitude": 40.9057,
+      "longitude": -98.3426,
+      "url": "https://www.giparks.com/o/gipr/page/stolley-park"
+    },
+    {
+      "name": "Boardwalk Hall",
+      "latitude": 39.3551,
+      "longitude": -74.4386,
+      "url": "https://www.boardwalkhall.com/plan-your-visit/directions-parking",
+      "aliases": [
+        "Jim Whelan Boardwalk Hall"
+      ]
+    },
+    {
+      "name": "Philbrook Museum of Art",
+      "latitude": 36.1237,
+      "longitude": -95.9717,
+      "url": "https://www.philbrook.org/visit",
+      "aliases": [
+        "Philbrook Museum"
+      ]
+    },
+    {
+      "name": "Tom McCall Waterfront Park",
+      "latitude": 45.5165,
+      "longitude": -122.6707,
+      "url": "https://www.portland.gov/parks/governor-tom-mccall-waterfront-park",
+      "aliases": [
+        "Governor Tom McCall Waterfront Park"
+      ]
+    },
+    {
+      "name": "City Island",
+      "latitude": 40.2547,
+      "longitude": -76.8867,
+      "url": "https://www.visithersheyharrisburg.org/things-to-do/family-fun/city-island/",
+      "label": "Tourism guide"
+    },
+    {
+      "name": "India Point Park",
+      "latitude": 41.8174,
+      "longitude": -71.3652,
+      "url": "https://www.providenceri.gov/parks/india-point-park/"
+    },
+    {
+      "name": "Falls Park",
+      "latitude": 43.5601,
+      "longitude": -96.7278,
+      "url": "https://www.siouxfalls.gov/activities-recreation/parks-trails/directory/parks/falls"
+    },
+    {
+      "name": "Steamboat Park",
+      "latitude": 44.3637,
+      "longitude": -100.3571,
+      "url": "https://www.cityofpierre.org/612/Steamboat-Park"
+    },
+    {
+      "name": "Camp Randall Stadium",
+      "latitude": 43.0699,
+      "longitude": -89.4125,
+      "url": "https://uwbadgers.com/sports/2024/8/21/wisconsin-football-know-before-you-go",
+      "label": "Game day guide"
+    },
+    {
+      "name": "Natrona County Library",
+      "latitude": 42.8496,
+      "longitude": -106.3252,
+      "url": "https://www.natronacountylibrary.org/contact-us/",
+      "aliases": [
+        "Natrona County Public Library"
+      ]
+    }
+  ]
+}

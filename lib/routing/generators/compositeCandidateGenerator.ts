@@ -39,6 +39,7 @@ export class CompositeCandidateGenerator implements CandidateGenerator {
 
     return {
       candidates: fulfilled.flatMap((result) => result.candidates),
+      pinCandidates: fulfilled.flatMap((result) => result.pinCandidates ?? []),
       provider: fulfilled.find((result) => result.provider)?.provider,
     };
   }

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PUBLIC_PRODUCT_NAME } from "@/lib/brand";
+import walkAreas from "@/config/data-regions/walk-downloads.json";
+import footpaths from "@/config/data-regions/footpaths.json";
 import {
   getActiveEnvironmentRelease,
   listUsJurisdictionCoverage,
@@ -83,6 +85,26 @@ export default function CoveragePage() {
         })}
       </section>
 
+      <p className="coverage-note">
+        Walking point files cover selected landmark areas only. No match means unknown,
+        not that a sidewalk is absent. A footpath may be a park path, not a sidewalk.
+        Outside mapped areas regular pin routing remains available.
+        {" "}<a href="/data-sources">© OpenStreetMap contributors, ODbL 1.0</a>.
+        {" "}Some areas also use <a href="/data-sources#walk-bca58db">local sidewalk inventories</a>.
+      </p>
+      <details>
+        <summary>Mapped footpaths (gzip JSON)</summary>
+        <p className="coverage-note">Same dates as the regional files. © OpenStreetMap contributors, ODbL 1.0.</p>
+        <p className="coverage-note">{footpaths.map(row => (
+          <span key={row.code}><a href={"/walk-areas/"+row.file} download>{row.code}</a>{" "}</span>
+        ))}</p>
+      </details>
+      <details>
+        <summary>Regional walking data (gzip JSON)</summary>
+        <p className="coverage-note">{walkAreas.map(row => (
+          <span key={row.code}><a href={"/walk-areas/" + row.file} download>{row.code} · {row.snapshot.slice(0,10)}</a>{" "}</span>
+        ))}</p>
+      </details>
       <p className="coverage-note">
         Nationwide deployment does not guarantee every environmental feature on every
         block. Missing local buildings or cover data never receives a perfect Comfort score

@@ -1,0 +1,83 @@
+{
+  "bca58db": {
+    "code": "LA",
+    "credit": "East Baton Rouge City-Parish, Department of Information Services",
+    "title": "Sidewalk",
+    "license": "Public domain",
+    "terms": "https://data.brla.gov/Transportation-and-Infrastructure/Sidewalk/irhh-xvvp",
+    "link": "https://www.arcgis.com/home/item.html?id=bca58db044c342e8ae0d0210290f2f92",
+    "layer": "https://maps.brla.gov/gis/rest/services/Transportation/Sidewalk/MapServer/0"
+  },
+  "0f1ede1": {
+    "code": "DE",
+    "credit": "DelDOT, FirstMap",
+    "title": "Multimodal Pedestrian Network: Sidewalk",
+    "license": "FirstMap terms",
+    "terms": "https://enterprise.firstmap.delaware.gov/arcgis/rest/services/Transportation/DE_Multimodal_Pedestrian_Network/MapServer/info/iteminfo?f=pjson",
+    "link": "https://enterprise.firstmap.delaware.gov/arcgis/rest/services/Transportation/DE_Multimodal_Pedestrian_Network/FeatureServer/1",
+    "layer": "https://enterprise.firstmap.delaware.gov/arcgis/rest/services/Transportation/DE_Multimodal_Pedestrian_Network/FeatureServer/1"
+  },
+  "507f49b": {
+    "code": "WA",
+    "credit": "City of Seattle, Seattle Department of Transportation",
+    "title": "Sidewalks (Active)",
+    "license": "City open data",
+    "terms": "https://www.seattle.gov/documents/Departments/Tech/OpenData/COS_OpenDataPolicy.pdf#page=4",
+    "link": "https://www.arcgis.com/home/item.html?id=507f49bf3346495bba29871837e73408",
+    "layer": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Sidewalks_(Active)/FeatureServer/0"
+  },
+  "254ce72": {
+    "code": "AK",
+    "credit": "State of Alaska, Department of Transportation & Public Facilities",
+    "title": "Sidewalks AKDOT",
+    "license": "DOT&PF terms",
+    "terms": "https://www.arcgis.com/home/item.html?id=254ce72fb43945f1a176c28688b489f6",
+    "link": "https://www.arcgis.com/home/item.html?id=254ce72fb43945f1a176c28688b489f6",
+    "layer": "https://services.arcgis.com/r4A0V7UzH9fcLVvv/arcgis/rest/services/Sidewalks_AKDOT/FeatureServer/0"
+  },
+  "d0aaec3": {
+    "code": "SD",
+    "credit": "City of Sioux Falls",
+    "title": "Sidewalks",
+    "license": "CC BY 4.0",
+    "terms": "https://creativecommons.org/licenses/by/4.0/",
+    "link": "https://www.arcgis.com/home/item.html?id=d0aaec314f35481eb578f623ad093d45",
+    "layer": "https://gis.siouxfalls.gov/arcgis/rest/services/Data/Transportation/MapServer/13"
+  },
+  "8e0eb3b": {
+    "code": "NM",
+    "credit": "New Mexico Department of Transportation",
+    "title": "Sidewalk: 2024 LiDAR Data Collection",
+    "license": "NMDOT terms",
+    "terms": "https://www.arcgis.com/home/item.html?id=8e0eb3b1cce3422ba53a6bcc79700e1a",
+    "link": "https://www.arcgis.com/home/item.html?id=8e0eb3b1cce3422ba53a6bcc79700e1a",
+    "layer": "https://services.arcgis.com/hOpd7wfnKm16p9D9/arcgis/rest/services/Sidewalk/FeatureServer/0"
+  },
+  "1aebd63": {
+    "code": "CT",
+    "credit": "City of Hartford",
+    "title": "Sidewalk (2015 imagery with limited updates)",
+    "license": "CC0 1.0",
+    "terms": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "link": "https://www.arcgis.com/home/item.html?id=1aebd63941a64f6686280af84c2f5958",
+    "layer": "https://utility.arcgis.com/usrsvcs/servers/1aebd63941a64f6686280af84c2f5958/rest/services/OpenData_Community/MapServer/36"
+  },
+  "2347fa1": {
+    "code": "DC",
+    "credit": "District of Columbia, Office of the Chief Technology Officer",
+    "title": "Sidewalks",
+    "license": "CC BY 4.0",
+    "terms": "https://creativecommons.org/licenses/by/4.0/",
+    "link": "https://www.arcgis.com/home/item.html?id=2347fa1f3fd9412dbf11aa6441ddca8b",
+    "layer": "https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Transportation_WebMercator/MapServer/83"
+  },
+  "6aa3bdc": {
+    "code": "MA",
+    "credit": "City of Boston, Public Works Department",
+    "title": "Sidewalk Inventory (2014)",
+    "license": "PDDL 1.0",
+    "terms": "https://opendatacommons.org/licenses/pddl/1-0/",
+    "link": "https://www.arcgis.com/home/item.html?id=6aa3bdc3ff5443a98d506812825c250a",
+    "layer": "https://gisportal.boston.gov/arcgis/rest/services/Infrastructure/OpenData/MapServer/0"
+  }
+}

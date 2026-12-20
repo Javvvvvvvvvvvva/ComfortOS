@@ -1,4 +1,5 @@
 import { ComfortAnalysisService } from "@/lib/comfort/service";
+import { compactBuildings } from "@/lib/map/buildingView";
 import type { ComfortAnalysisResult } from "@/lib/comfort/types";
 import { boundsCenter, boundsForLineString } from "@/lib/environment/buildings/bounds";
 import type {
@@ -55,7 +56,8 @@ import {
   decideRoutingContext,
   type RoutingContext,
 } from "@/lib/comfort-routing/contextualMode";
-import { selectComfortRouteComparison } from "@/lib/comfort-routing/selector";
+import { findPinAlternative, selectComfortRouteComparison } from "@/lib/comfort-routing/selector";
+import { endpointOffsets, SHOW_GAP_METERS } from "@/lib/routing/endpointFit";
 import type {
   AnalyzedRouteCandidate,
   ComfortRouteComparisonDebug,
@@ -63,6 +65,7 @@ import type {
 } from "@/lib/comfort-routing/types";
 
 export type ComfortRouteComparisonRequest = RouteRequest & {
+  includeBuildingView?: boolean;
   weatherCoordinate?: Coordinate;
   weatherBundle?: WeatherBundle;
   policy?: Partial<ComfortRouteRerankingPolicy>;
@@ -148,9 +151,25 @@ export class ComfortRouteComparisonService {
     const routingProviderMetadata = await this.routingService.getProviderMetadata();
 
     throwIfAborted(options.signal);
+    // Start only after a valid walk. Candidate generation and NWS are independent.
+    const weatherCoordinate = request.weatherCoordinate ?? request.origin;
+    assertValidCoordinate(weatherCoordinate, "Weather coordinate");
+    const weatherStartedAt = performance.now();
+    const pendingWeather = resolveCoordinateScopedWeather(
+      this.weatherService, weatherCoordinate, request.weatherBundle,
+    ).then(
+      value => ({ value, elapsed: performance.now() - weatherStartedAt }),
+      (error: unknown) => ({ error }),
+    );
     const candidateGenerationStartedAt = performance.now();
+    const initialGap = endpointOffsets(fastestRoute.geometry, request.origin, request.destination);
+    // Outside the ordinary 35 m access window, reuse the supplementary request.
+    // The two requested coordinates, fastest request and corridor attempts stay intact.
+    const preferWalkways = request.generationMode === "enhanced" && !request.waypoints?.length &&
+      !!initialGap && initialGap.start > 35;
     const candidateSet = await this.candidateGenerator.generateCandidates(request, {
       fastestRoute,
+      preferWalkways,
       policy: generationPolicy,
       signal: options.signal,
       usageMetrics: routingUsage,
@@ -181,16 +200,11 @@ export class ComfortRouteComparisonService {
     );
 
     throwIfAborted(options.signal);
-    const weatherStartedAt = performance.now();
-    const weatherCoordinate = request.weatherCoordinate ?? request.origin;
-    assertValidCoordinate(weatherCoordinate, "Weather coordinate");
-    const resolvedWeather = await resolveCoordinateScopedWeather(
-      this.weatherService,
-      weatherCoordinate,
-      request.weatherBundle,
-    );
+    const result = await pendingWeather;
+    if ("error" in result) throw result.error;
+    const resolvedWeather = result.value;
     const weatherBundle = resolvedWeather.bundle;
-    performanceMs.weather = Math.round(performance.now() - weatherStartedAt);
+    performanceMs.weather = Math.round(result.elapsed);
 
     throwIfAborted(options.signal);
     const buildingBounds = unionRouteBounds(candidates);
@@ -351,9 +365,24 @@ export class ComfortRouteComparisonService {
       },
       performanceMs,
     });
+    const pinWalks = (candidateSet.pinCandidates ?? []).filter(candidate => {
+      const gap = endpointOffsets(candidate.geometry, request.origin, request.destination);
+      return preferWalkways && initialGap && gap && gap.end <= initialGap.end &&
+        initialGap.start - gap.start >= SHOW_GAP_METERS;
+    });
+    const pinAlternative = findPinAlternative(comparison, [...generatedCandidates, ...pinWalks], request);
+    if (pinAlternative) comparison.pinAlternative = pinAlternative;
     performanceMs.reranking = Math.round(performance.now() - rerankingStartedAt);
 
     const serializationStartedAt = performance.now();
+    if (request.includeBuildingView && sharedBuildings) {
+      // Visualization is optional; never repeat the provider call or change ranking.
+      try {
+        comparison.buildingView = compactBuildings(sharedBuildings, buildingBounds);
+      } catch {
+        // A malformed optional display shape must not discard the walking result.
+      }
+    }
     comparison.debug.performanceMs = performanceMs;
     comparison.debug.weather = {
       bundleSource: resolvedWeather.source,
@@ -742,10 +771,14 @@ function throwIfAborted(signal?: AbortSignal) {
   throw new DOMException("The operation was aborted.", "AbortError");
 }
 
-function isSameRoute(candidate: Pick<RouteCandidate, "durationSeconds" | "distanceMeters">, route: RouteResult) {
+function isSameRoute(candidate: RouteCandidate, route: RouteResult) {
+  const a = candidate.geometry.coordinates;
+  const b = route.geometry.coordinates;
   return (
     Math.abs(candidate.durationSeconds - route.durationSeconds) < 1 &&
-    Math.abs(candidate.distanceMeters - route.distanceMeters) < 1
+    Math.abs(candidate.distanceMeters - route.distanceMeters) < 1 &&
+    a[0][0] === b[0][0] && a[0][1] === b[0][1] &&
+    a.at(-1)?.[0] === b.at(-1)?.[0] && a.at(-1)?.[1] === b.at(-1)?.[1]
   );
 }
 

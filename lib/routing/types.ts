@@ -57,10 +57,13 @@ export type RouteCandidate = RouteResult & {
 
 export type RouteCandidateSet = {
   candidates: RouteCandidate[];
+  /** Supplementary walks for endpoint comparison only, never comfort ranking. */
+  pinCandidates?: RouteCandidate[];
   provider?: RouteResult["provider"];
 };
 
 export type RoutingRequestOptions = {
+  preferWalkways?: boolean;
   signal?: AbortSignal;
   usageCategory?: "fastest" | "candidate" | "health";
   usageMetrics?: RoutingUsageMetrics;

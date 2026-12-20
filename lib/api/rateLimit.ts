@@ -21,6 +21,7 @@ const MAX_ENTRIES = 10_000;
 const clientHashSalt = Math.random().toString(36).slice(2);
 
 export const API_RATE_LIMITS = {
+  buildings: { scope: "building-view", limit: 12, windowMs: 60_000 },
   geocoding: { scope: "geocoding", limit: 120, windowMs: 60_000 },
   weather: { scope: "weather", limit: 60, windowMs: 60_000 },
   walking: { scope: "walking", limit: 40, windowMs: 60_000 },

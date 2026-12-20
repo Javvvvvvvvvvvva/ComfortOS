@@ -3,15 +3,16 @@
 import { CloudSun, Droplets, Snowflake, Wind } from "lucide-react";
 import { formatTemperatureF, formatWindMph } from "@/lib/weather/format";
 import type { WeatherBundle } from "@/lib/weather/types";
+import { displayWeather } from "@/lib/weather/freshness";
 
 type EnvironmentSummaryProps = {
   weather: WeatherBundle | null;
   state: "idle" | "loading" | "success" | "error";
+  now: number;
 };
 
-export function EnvironmentSummary({ weather, state }: EnvironmentSummaryProps) {
-  const current = weather?.current;
-  const nextForecast = weather?.hourlyForecast[0];
+export function EnvironmentSummary({ weather, state, now }: EnvironmentSummaryProps) {
+  const { current, forecast: nextForecast, ageMinutes } = displayWeather(weather, now);
   const temperature =
     formatTemperatureF(current?.temperatureC ?? nextForecast?.temperatureC) ?? "--";
   const wind =
@@ -33,15 +34,17 @@ export function EnvironmentSummary({ weather, state }: EnvironmentSummaryProps) 
       <CloudSun className="weather-icon" size={19} aria-hidden="true" />
       {state === "idle" && !weather ? (
         <span className="weather-empty">Weather where you start</span>
-      ) : state === "error" ? (
+      ) : state === "error" || (weather && !current && !nextForecast) ? (
         <span className="weather-empty">Weather unavailable</span>
       ) : (
         <>
           <span className="weather-reading">
             <strong>{state === "loading" && !weather ? "--" : temperature}</strong>
-            <span>{condition}</span>
+            <span title={condition}>{current && ageMinutes !== null
+              ? `Obs ${Math.floor(ageMinutes)}m ago` : nextForecast ? "Forecast" : "Updating..."}</span>
           </span>
           <span className="weather-facts">
+            <small title={condition}>{condition}</small>
             <small><Wind size={12} aria-hidden="true" />{wind}</small>
             {typeof humidity === "number" ? (
               <small><Droplets size={12} aria-hidden="true" />{Math.round(humidity)}%</small>

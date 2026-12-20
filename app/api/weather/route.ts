@@ -1,18 +1,11 @@
 import { NextResponse } from "next/server";
-import { NwsWeatherProvider } from "@/lib/weather/providers/nwsWeatherProvider";
-import { WeatherService } from "@/lib/weather/service";
+import { serverWeather } from "@/lib/weather/serverWeather";
 import { createRequestId, logServerEvent } from "@/lib/observability/serverLog";
 import { API_RATE_LIMITS, checkRequestRateLimit } from "@/lib/api/rateLimit";
 import {
   parseCoordinateBody,
   requireJsonObject,
 } from "@/lib/api/locationRequestBody";
-
-const weatherProvider = new NwsWeatherProvider({
-  baseUrl: process.env.WEATHER_BASE_URL,
-  userAgent: process.env.WEATHER_USER_AGENT,
-});
-const weatherService = new WeatherService(weatherProvider);
 
 export async function POST(request: Request) {
   const requestId = createRequestId(request);
@@ -38,13 +31,15 @@ export async function POST(request: Request) {
         { status: 400, headers },
       );
     }
-    const weather = await weatherService.getWeatherBundle(coordinate);
+    const weather = await serverWeather().getWeatherBundle(coordinate);
 
     logServerEvent("info", "weather_complete", {
       requestId,
       provider: "nws",
       latencyMs: Math.round(performance.now() - startedAt),
       currentAvailable: weather.current !== null,
+      observationFresh: weather.quality?.currentObservationFresh,
+      alertsAvailable: weather.quality?.alertsAvailable,
       forecastPointCount: weather.hourlyForecast.length,
       alertCount: weather.alerts.length,
     });

@@ -1,5 +1,7 @@
 import { createConfiguredRoutingProvider } from "@/lib/routing/providers/configuredRoutingProvider";
 import { createConfiguredGeocodingProvider } from "@/lib/geocoding/providers/configuredGeocodingProvider";
+import { publicMapToken } from "@/lib/map/tilePolicy";
+import { privacyContact } from "@/lib/health/privacyContact";
 
 export type ReadinessSubsystem = {
   configured: boolean;
@@ -51,7 +53,9 @@ export function evaluateMvpReadiness(
     required: true,
     mode: buildingMode,
   };
-  const coveredMode = env.COVERED_FEATURE_PROVIDER ?? "disabled";
+  const requestedCover = env.COVERED_FEATURE_PROVIDER;
+  const coveredMode = requestedCover === "covered-query-service" || requestedCover === "static-osm"
+    ? requestedCover : "disabled";
   const rainCoverRequired = env.REQUIRE_RAIN_COVER === "true";
   const coveredServiceReady =
     coveredMode === "covered-query-service" &&
@@ -70,17 +74,17 @@ export function evaluateMvpReadiness(
   const tileUrl = env.NEXT_PUBLIC_MAP_TILE_URL_TEMPLATE ??
     "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
   const managedMapboxReady =
-    basemapMode === "mapbox-managed" && Boolean(env.MAPBOX_ACCESS_TOKEN?.trim());
+    basemapMode === "mapbox-managed" && Boolean(publicMapToken(env));
   const customBasemapReady =
     basemapMode === "custom" &&
     isProductionUrl(tileUrl) &&
     !/tile\.openstreetmap\.org/i.test(tileUrl);
   const basemap = {
-    configured: managedMapboxReady || isHttpUrl(tileUrl),
+    configured: basemapMode === "mapbox-managed" ? managedMapboxReady : isHttpUrl(tileUrl),
     productionReady: managedMapboxReady || customBasemapReady,
     required: true,
-    mode: managedMapboxReady
-      ? "mapbox-managed"
+    mode: basemapMode === "mapbox-managed"
+      ? managedMapboxReady ? "mapbox-managed" : "browser-token-unverified"
       : /tile\.openstreetmap\.org/i.test(tileUrl)
         ? "public-community"
         : basemapMode,
@@ -98,13 +102,16 @@ export function evaluateMvpReadiness(
   };
   const supportUrl = env.NEXT_PUBLIC_SUPPORT_URL?.trim() ?? "";
   const legalReviewApproved = env.LEGAL_REVIEW_APPROVED === "true";
+  const hasInbox = privacyContact(env) !== null;
+  const replyVerified = env.PRIVACY_REPLY_VERIFIED === "true";
   const legal = {
-    configured: Boolean(supportUrl) && env.LEGAL_REVIEW_APPROVED !== undefined,
-    productionReady: isProductionUrl(supportUrl) && legalReviewApproved,
+    configured: Boolean(supportUrl) && hasInbox && env.LEGAL_REVIEW_APPROVED !== undefined,
+    productionReady: hasInbox && replyVerified && isProductionUrl(supportUrl) && legalReviewApproved,
     required: true,
-    mode: legalReviewApproved ? "review-approved" : "review-pending",
+    mode: !legalReviewApproved ? "review-pending" : !hasInbox ? "contact-pending"
+      : !replyVerified ? "reply-pending" : "review-approved",
   };
-  const observabilityProvider = env.OBSERVABILITY_PROVIDER?.trim() ?? "console";
+  const observabilityProvider = env.OBSERVABILITY_PROVIDER?.trim() || "console";
   const alertsConfigured = env.OBSERVABILITY_ALERTS_CONFIGURED === "true";
   const observability = {
     configured: observabilityProvider !== "console",
@@ -186,6 +193,7 @@ function isHttpUrl(value: string) {
 
 function isProductionUrl(value: string) {
   if (!isHttpUrl(value)) return false;
-  const hostname = new URL(value).hostname;
-  return hostname !== "localhost" && hostname !== "127.0.0.1" && hostname !== "::1";
+  const { hostname, protocol, username, password } = new URL(value);
+  return protocol === "https:" && !username && !password &&
+    !/^(?:localhost\.?|127\..*|0\.0\.0\.0|\[::1\])$/i.test(hostname);
 }

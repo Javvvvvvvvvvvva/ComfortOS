@@ -6,11 +6,13 @@ export function PolicyPage({
   eyebrow,
   title,
   summary,
+  updated = "September 14, 2026",
   children,
 }: {
   eyebrow: string;
   title: string;
   summary: string;
+  updated?: string;
   children: ReactNode;
 }) {
   return (
@@ -23,7 +25,7 @@ export function PolicyPage({
         <p className="eyebrow">{eyebrow}</p>
         <h1>{title}</h1>
         <p className="policy-summary">{summary}</p>
-        <p className="policy-updated">Last updated September 14, 2026</p>
+        <p className="policy-updated">Last updated {updated}</p>
       </header>
       <article className="policy-content">{children}</article>
       <nav className="policy-nav" aria-label="Legal and support">
