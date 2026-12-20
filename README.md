@@ -1,145 +1,96 @@
-<div align="center">
-  <img src="public/brand/ahhway-mark.png" width="104" height="104" alt="Ahhway mark" />
+<p align="center">
+  <a href="https://ahhway.com/"><img src="public/brand/ahhway-mark.png" width="80" height="80" alt="Ahhway home"></a>
+</p>
+<h1 align="center">Ahhway</h1>
+<p align="center">
+  <strong>Take the nicer walk.</strong><br>
+  A walking planner that weighs a few extra minutes against sun, rain, wind and cold.
+</p>
+<p align="center">
+  <a href="https://ahhway.com/"><strong>Open Ahhway</strong></a> &nbsp; · &nbsp;
+  <a href="#one-walk-four-departure-times">Routing case study</a> &nbsp; · &nbsp;
+  <a href="docs/analysis/V30_MOBILE_VALIDATION.md">Mobile tests</a> &nbsp; · &nbsp;
+  <a href="#run-locally">Run locally</a>
+</p>
 
-  # Ahhway
+[![Ahhway v30: a green walk from Seattle Central Library to Pike Place Market on a 3D street map, with route details and uncertainty in a side panel](docs/assets/v30/desktop-return.png)](https://ahhway.com/)
 
-  **Take the nicer walk.**
+*Seattle Central Library to Pike Place Market · v30 web app · Controlled local capture with open map data and a test forecast. The live map, weather and route can differ.*
 
-  A weather-aware walking route companion that compares the fastest path with a more comfortable alternative for the conditions outside right now.
+**Designed and built by [Yoonseo Choi](https://github.com/Javvvvvvvvvvvva).** I started Ahhway with a question: would I walk one block farther to spend less time in the sun? I built the map interface, the route comparison engine and the pipeline that makes building geometry usable during a search.
 
-  [![Release CI](https://github.com/Javvvvvvvvvvvva/ComfortOS/actions/workflows/ci.yml/badge.svg)](https://github.com/Javvvvvvvvvvvva/ComfortOS/actions/workflows/ci.yml)
-  ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)
-  ![PWA](https://img.shields.io/badge/PWA-installable-F7C843?logo=pwa&logoColor=17262B)
-  ![Coverage](https://img.shields.io/badge/coverage-50_states_%2B_DC-16766A)
+**Ahhway** is the public web app. **ComfortOS** is the engine and the name of this repository. The deployed app is at **v30**. This repository contains an earlier engineering snapshot plus the v30 case study, screenshots and test notes. It is not a source mirror of the deployment.
 
-  **[Open the live app](https://ahhway.javacoding2022.chatgpt.site)** · [See how it works](#how-it-works) · [Read the engineering story](#engineering-highlights)
-</div>
+## One walk, four departure times
 
-![Ahhway comparing a heat-aware walking route in Phoenix](docs/assets/ahhway-live-desktop.png)
+**Phoenix · Arizona Center to Heritage Square.** The endpoints stayed fixed. I changed the departure conditions and compared the fastest path with a detour. The afternoon result was worth showing. By late day, the fastest walk already offered the same modeled shade.
 
-## The Idea
+| Controlled scenario | Fastest route in shade | Selected route in shade | Choice |
+| :--- | ---: | ---: | :--- |
+| Extreme afternoon heat | 0.0% | **35.5%** | Alternate corridor |
+| Hot afternoon | 0.0% | **35.7%** | Alternate corridor |
+| Late day | 47.1% | 47.1% | Fastest |
+| Night | No direct sun | No direct sun | Fastest |
 
-Most walking directions optimize one thing: arrival time. But the shortest walk is not always the nicest one.
+These are **route-line estimates** from an earlier [three-city routing benchmark, §16](docs/analysis/STAGE_9_6_MANAGED_ROUTING_VALIDATION.md), not measured shade on a specific sidewalk. For the benchmark's subsequent wind-unit correction, see the [readiness audit](docs/analysis/STAGE_10_MVP_READINESS_AUDIT.md).
 
-Ahhway keeps the fastest route visible, then evaluates alternate walks against the environment a person will actually experience: direct sun, building shade, rain exposure, wind, heat, snow, and ice. The interface turns that analysis into a simple tradeoff such as:
+## On a phone
 
-> Walk two minutes longer and spend much less time in direct sun.
-
-The consumer product is called **Ahhway**. Its deterministic environmental-analysis and routing platform retains the internal name **ComfortOS Engine**.
-
-## Product Experience
-
-- Search current places and addresses across the United States.
-- Use a map point or current location as an endpoint.
-- Compare the dependable fastest route with a comfort-ranked alternative.
-- Adapt the recommendation to current weather and local climate context.
-- Explain the useful tradeoff without exposing a wall of environmental metrics.
-- Keep confidence, completeness, and comparability separate from the comfort result.
-- Install the web app from a mobile browser and launch it from the home screen.
+The map stays visible while you inspect the recommendation. Tap **Why this one?** to see the evidence behind it. In this Seattle run, only one candidate could be evaluated, so Ahhway kept the fastest walk.
 
 <table>
   <tr>
-    <td width="62%">
-      <img src="docs/assets/comfortos-mvp-route.png" alt="Ahhway desktop route comparison" />
-    </td>
-    <td width="38%">
-      <img src="docs/assets/ahhway-live-mobile.png" alt="Ahhway mobile heat-aware route comparison" />
-    </td>
+    <td width="33%" valign="top"><strong>01 · See the route</strong><br><sub>iPhone 15 profile · WebKit</sub></td>
+    <td width="33%" valign="top"><strong>02 · Switch to 2D</strong><br><sub>Pixel 7 profile · Chrome</sub></td>
+    <td width="33%" valign="top"><strong>03 · Check the evidence</strong><br><sub>Pixel 7 profile · Chrome</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/assets/v30/iphone-route.png" width="100%" alt="Seattle route on a tilted map with both endpoint markers and a 12-minute walking card"></td>
+    <td valign="top"><img src="docs/assets/v30/pixel-flat.png" width="100%" alt="The same Seattle walking route in a flat street view"></td>
+    <td valign="top"><img src="docs/assets/v30/pixel-why.png" width="100%" alt="Expanded explanation showing heat, rain, model confidence and unknown sidewalk shade"></td>
   </tr>
 </table>
 
-## How It Works
+**Try it:** open [ahhway.com](https://ahhway.com/), search for two public places and select **Find the nicer way**. Location access is optional. Ahhway is a pre-walk planner, not a background navigation service.
 
-```mermaid
-flowchart LR
-    A[Place or map point] --> B[Managed walking candidates]
-    B --> C[Route sampling]
-    D[Live weather] --> E[ComfortOS Engine]
-    F[Buildings and cover] --> E
-    G[Sun, terrain and climate context] --> E
-    C --> E
-    E --> H[Comparable comfort costs]
-    H --> I[Fastest route]
-    H --> J[Comfort route]
-    I --> K[Simple route tradeoff]
-    J --> K
-```
+[Mobile validation and landscape screenshots](docs/analysis/V30_MOBILE_VALIDATION.md) · Captured in browser profiles, not on physical phones.
 
-Provider responses are normalized at adapter boundaries. React renders product state; it never performs environmental calculations. The engine evaluates route segments deterministically and returns a raw cost contract:
+## The 47 meters I left off the map
 
-```ts
-type RouteComfortCost = {
-  environmentalExposureCost: number;
-  averageEnvironmentalCost: number;
-  analyzedDurationMinutes: number;
-  confidence: number;
-  completeness: number;
-  comparable: boolean;
-};
-```
+A place pin can sit inside a building while walking directions begin at a nearby street. Drawing a straight line to close that gap would make the route look complete. In two v30 tests, that line would have crossed a mapped building footprint.
 
-Missing data cannot create a perfect score. A route is reranked only when the available evidence supports a meaningful comparison.
+| Original pin test | Pin to route start | Route end to pin | Straight connector inside mapped footprint |
+| :--- | ---: | ---: | ---: |
+| Kahului, Hawaii | 46.50 m | 6.81 m | 13.34 m |
+| Sioux Falls, South Dakota | 47.46 m | 1.78 m | 16.27 m |
 
-## Climate-Aware Routing
+The live routing responses did **not** shrink those gaps. I kept the selected pin distinct from the walking endpoint and showed a warning instead. A footprint intersection is a reason to question a connection, not proof that an entrance is blocked. [Test method and limits](docs/analysis/V30_MOBILE_VALIDATION.md#original-pin-checks)
 
-Ahhway does not assume that comfort means the same thing everywhere.
+## How the engine decides
 
-| Scenario | Context route | Primary signals |
-| --- | --- | --- |
-| Phoenix heat | Stay Cool | Direct sun, shade, heat load, humidity |
-| Seattle rain | Stay Dry | Precipitation, covered segments, wind |
-| Minneapolis winter | Stay Warm | Temperature, wind chill, snow, ice |
-| Chicago wind | Avoid Wind | Wind direction, speed, building shelter |
+| Step | Engineering decision | Read the code |
+| :--- | :--- | :--- |
+| Find walks | Normalize provider responses and retain the fastest candidate as a baseline. | [Routing adapters](lib/routing/) |
+| Model exposure | Combine walking time, sun position, building geometry and weather along each path. | [Environmental models](lib/environment/) |
+| Measure uncertainty | Track completeness and confidence separately. Missing data cannot earn a perfect score. | [Comfort engine](lib/comfort/comfortEngine.ts) |
+| Choose a route | Compare accumulated exposure cost, then check the detour policy. Keep the fastest route when evidence is insufficient. | [Selector](lib/comfort-routing/selector.ts) · [Policy](lib/comfort-routing/policy.ts) |
+| Explain the choice | Keep estimates and limitations visible alongside travel time. | [Explanations](lib/comfort-routing/explanations.ts) · [UI](components/) |
 
-These cities are validation scenarios, not hard-coded product limits. Search, managed walking routes, National Weather Service conditions, and the activated environmental building release cover all 50 states and the District of Columbia.
+**Stack:** TypeScript, React, MapLibre GL, Three.js, Mapbox Walking, National Weather Service, Turf, SunCalc, Overture Maps and Cloudflare R2.
 
-## Engineering Highlights
+### What I measured
 
-- **Nationwide environmental foundation:** 51 jurisdictions, 20,758 spatial stores, and 186,043,651 building features in the pinned release.
-- **Provider-safe architecture:** Mapbox search and walking directions remain behind normalized interfaces; credentials stay server-side.
-- **Deterministic modeling:** Separate shade, rain, wind, heat, snow, ice, terrain, and comfort modules with repeatable tests.
-- **Progressive resilience:** The fastest route remains usable when environmental analysis is partial, slow, or unavailable.
-- **Time-dependent analysis:** Sun position and weather context are evaluated for the requested departure time.
-- **Responsible scoring:** Confidence and data completeness are explicit and do not inflate route quality.
-- **Privacy boundary:** Precise route endpoints use request bodies and are excluded from application logs.
-- **Production operations:** Checksummed R2 archives, atomic release activation, health checks, rate limits, and rollback runbooks.
-- **Web and native boundary:** The PWA is the public launch surface; the Expo iOS/Android client remains available for a future store release.
+| Evidence | Result | Scope |
+| :--- | :--- | :--- |
+| [Managed walking benchmark](docs/analysis/STAGE_9_6_MANAGED_ROUTING_VALIDATION.md) | **272 / 272** comparisons completed | Phoenix, Seattle and Minneapolis; routing completion, not recommendation accuracy |
+| [Building archive](docs/analysis/STAGE_11_NATIONWIDE_DATA_ACTIVATION.md) | **186,043,651** building features in **20,758** partitions | Manifests for 50 states and DC; not proof of sidewalk coverage |
+| [v30 release checks](docs/analysis/V30_MOBILE_VALIDATION.md) | **393 / 393** automated tests passed | Separate v30 build, plus browser checks for three mobile profiles |
 
-## Validation
+A forecast cannot confirm ice, snow clearance or whether a covered path is open. Building shadows do not establish which side of the street someone will walk on. Ahhway estimates comfort, not safety or accessibility.
 
-The project grew through staged research and acceptance gates rather than UI-only prototypes.
+## Run locally
 
-- Three-climate routing benchmarks for heat, rain, and winter conditions.
-- Live and controlled-route validation in Phoenix, Seattle, and Minneapolis.
-- Nationwide weather and managed-routing smoke coverage across 51 jurisdictions.
-- Deterministic unit and integration tests for routing and environmental models.
-- Secret scanning, TypeScript checks, linting, production builds, mobile bundle audits, and dependency audits in Release CI.
-- Explicit production claims and known limits documented in Architecture Decision Records.
-
-Run the release gate locally with:
-
-```bash
-npm ci
-npm run release:preflight
-```
-
-## Technology
-
-| Layer | Technology |
-| --- | --- |
-| Web product | React 19, TypeScript, Tailwind CSS, Vinext |
-| Maps | MapLibre GL, Mapbox tiles |
-| Search and routes | Managed Mapbox Search Box and Walking Directions |
-| Weather | National Weather Service |
-| Spatial analysis | Turf, SunCalc, Overture Maps, USGS source catalog |
-| Environmental storage | Cloudflare R2, partitioned spatial stores |
-| Persistence | Drizzle ORM, D1-compatible schema |
-| Mobile codebase | Expo / React Native |
-| Quality | Node test runner, ESLint, TypeScript, GitHub Actions |
-
-## Run Locally
-
-Requirements: Node.js 22.13 or newer and the provider credentials described in [`.env.example`](.env.example).
+Use Node.js **22.13+** and npm. These commands run the **repository snapshot**. The managed providers and national building archive are separate services, not bundled demo data.
 
 ```bash
 git clone https://github.com/Javvvvvvvvvvvva/ComfortOS.git
@@ -149,41 +100,16 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000`. Provider credentials and environment-service configuration must remain in `.env.local`; never expose them through public client variables.
+Open [localhost:3000](http://localhost:3000). See [configuration](.env.example) before using live providers. Keep private credentials on the server. For local checks:
 
-## Repository Guide
-
-```text
-app/                 Web routes, API boundaries, and policy pages
-components/          Product UI and map presentation
-lib/comfort/         Deterministic ComfortOS Engine modules
-lib/comfort-routing/ Route scoring, policy, explanations, and selection
-lib/geocoding/       Normalized search provider adapters
-lib/routing/         Candidate generation and routing providers
-apps/mobile/         Expo iOS and Android client
-config/              Climate profiles and deployed-data manifests
-docs/                Architecture, research evidence, ADRs, and runbooks
-scripts/             Data lifecycle, benchmarks, audits, and release gates
-tests/               Deterministic unit and integration coverage
+```bash
+npm run typecheck
+npm run lint
+npm test
 ```
 
-Start with the [architecture specification](docs/architecture/ARCHITECTURE_SPEC_V1.md), [product design guidelines](docs/design/DESIGN_GUIDELINES.md), and [decision records](docs/decisions/README.md). The [PWA release decision](docs/decisions/ADR-036-pwa-first-public-release.md), [nationwide activation report](docs/analysis/STAGE_11_NATIONWIDE_DATA_ACTIVATION.md), and [MVP readiness audit](docs/analysis/STAGE_10_MVP_READINESS_AUDIT.md) contain the main release evidence.
-
-## Honest Limits
-
-- Environmental exposure is an estimate, not a safety or medical guarantee.
-- Ahhway compares pre-walk routes; it does not provide background turn-by-turn navigation.
-- Building, shade, tree, cover, and sidewalk quality vary by source and location.
-- Snow Comfort does not know real-time plowing, observed sidewalk ice, or pavement accessibility.
-- Live weather currently depends on United States National Weather Service coverage.
-- Custom graph routing is outside this release; candidate generation uses managed provider routes.
-
-## Project Story
-
-Ahhway was designed and built by **Yoonseo Choi** as an end-to-end product and engineering project: concept, visual identity, climate modeling, geospatial data lifecycle, routing experiments, nationwide validation, production hardening, and launch infrastructure.
-
-The goal is simple even when the engine is not: help people choose a walk that feels better outside.
+[Architecture](docs/architecture/ARCHITECTURE_SPEC_V1.md) · [Design](docs/design/DESIGN_GUIDELINES.md) · [Decision records](docs/decisions/README.md) · [Why a PWA](docs/decisions/ADR-036-pwa-first-public-release.md) · [Tests](tests/)
 
 ---
 
-Map, route, and environmental data remain subject to the attribution and usage requirements of Mapbox, OpenStreetMap contributors, Overture Maps, the National Weather Service, USGS, and configured upstream providers. See the in-product privacy, terms, support, coverage, and data-source pages for release information.
+**Capture credits:** [OpenFreeMap](https://openfreemap.org/) · © [OpenMapTiles](https://openmaptiles.org/) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The local gallery uses a custom basemap. See [live data sources](https://ahhway.com/data-sources), [coverage](https://ahhway.com/coverage) and [privacy](https://ahhway.com/privacy) for the public app.
