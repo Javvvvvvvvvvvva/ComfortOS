@@ -2,7 +2,7 @@
 
 [Back to the case study](../../README.md) · [Open the public app](https://ahhway.com/)
 
-**20 December 2026 UTC** · v30 · The browser checks used a separate build of the release source. The [repository](../../README.md#verify-v30-without-live-provider-calls) now contains the same application code and public assets. Type checking, lint, all 393 tests, the build, worker smoke test and offline walking data checks were repeated on the public source checkout.
+**20 December 2026 UTC** · v30 · The browser checks used a separate build of the [v30 source](https://github.com/Javvvvvvvvvvvva/ComfortOS/tree/f83cc265eaf13d2a38b4bffb880361e95549f275). Type checking, lint, all 393 tests, the build, worker smoke test and offline walking data checks were repeated on the public source checkout. See the [v32 report](V32_MOBILE_VALIDATION.md) for the current release.
 
 ## Browser results
 

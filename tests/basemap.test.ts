@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MapCredits } from "@/components/MapCredits";
 import {
   createBasemapStyle,
 } from "@/lib/map/basemap";
@@ -44,4 +47,20 @@ test("managed maps never use a custom proxy or replace mandatory credits with cu
   assert.ok(source.type === "raster");
   assert.doesNotMatch(JSON.stringify(source.tiles), /tiles\.invalid|api\/map\/tiles/);
   assert.match(source.attribution ?? "", /Mapbox.*OpenStreetMap.*Improve this map.*Additional credit/);
+});
+
+test("managed map credits keep the logo and feedback outside the disclosure, with all links inside", () => {
+  const html = renderToStaticMarkup(createElement(MapCredits, { extra: "Extra <credit>", loaded: false }));
+  const [rail, sheet] = html.split("<dialog");
+  assert.match(rail, /data-intro="true"/);
+  assert.match(rail, /href="https:\/\/www\.mapbox\.com\/".*mapbox-logo-black\.png" alt="Mapbox"/);
+  assert.match(rail, /aria-label="Map credits" aria-haspopup="dialog"/);
+  assert.match(sheet, /aria-label="Close map credits"/);
+  for (const section of [rail, sheet]) {
+    for (const url of ["https://www.mapbox.com/about/maps/", "https://www.openstreetmap.org/about",
+      "https://www.mapbox.com/map-feedback/", "/data-sources"]) {
+      assert.ok(section.includes(`href="${url}" target="_blank" rel="noopener noreferrer"`));
+    }
+    assert.match(section, /Extra &lt;credit&gt;/);
+  }
 });

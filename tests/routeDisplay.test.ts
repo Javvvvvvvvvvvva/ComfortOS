@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { closerWalk, displayedWalks, labelPin, pinTradeoff, routeEndpoints, routeLines } from "@/lib/map/routeDisplay";
+import { closerWalk, displayedWalks, groupStartPin, labelPin, pinTradeoff, routeEndpoints, routeLines } from "@/lib/map/routeDisplay";
 import { endpointOffsets } from "@/lib/routing/endpointFit";
 import { selectComfortRouteComparison } from "@/lib/comfort-routing/selector";
 import type { LineStringGeometry } from "@/lib/geo/types";
@@ -117,6 +117,23 @@ test("filled markers meet the rendered line; gaps are measured without extending
   assert.deepEqual(ends.destination, { point: finish, gapMeters: 22 });
   assert.deepEqual(routeLines(line, [])[0].geometry, before);
   assert.deepEqual(line, before);
+});
+
+test("a crowded start groups by projected distance, not by the gap in meters", () => {
+  const start = { x: 90, y: 140 };
+  assert.equal(groupStartPin(start, start, false), true);
+  assert.equal(groupStartPin(start, { x: 87, y: 136 }, false), true);
+  assert.equal(groupStartPin(start, { x: 106, y: 156 }, false), true);
+  assert.equal(groupStartPin(start, { x: 70, y: 120 }, true), false);
+});
+
+test("zooming through the start marker threshold does not repeatedly toggle the pin", () => {
+  let grouped = false;
+  const states = [30, 23, 22.9, 23, 25.9, 26, 25, 22].map(x => {
+    grouped = groupStartPin({ x: 0, y: 0 }, { x, y: 0 }, grouped);
+    return grouped;
+  });
+  assert.deepEqual(states, [false, false, true, true, true, false, false, true]);
 });
 
 test("a small displacement, exact match and reset create no extra pin", () => {

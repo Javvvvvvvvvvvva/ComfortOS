@@ -26,11 +26,12 @@ import type { RainAnalysisResult } from "@/lib/environment/rain/types";
 import type { HeatAnalysisResult } from "@/lib/environment/heat/types";
 import type { ComfortAnalysisResult } from "@/lib/comfort/types";
 import { createBasemapStyle, normalizeBasemapProvider } from "@/lib/map/basemap";
-import { routeLines, type DisplayRoute, type routeEndpoints } from "@/lib/map/routeDisplay";
+import { groupStartPin, routeLines, type DisplayRoute, type routeEndpoints } from "@/lib/map/routeDisplay";
 import { PUBLIC_PRODUCT_NAME } from "@/lib/brand";
 import type { AccessSelection } from "@/lib/routing/pedestrianAccess";
 import type { PinReferences } from "@/lib/routing/pinReferences";
 import { mapLanding } from "@/lib/map/mapOrigin";
+import { MapCredits } from "./MapCredits";
 
 setWorkerUrl(maplibreWorkerUrl);
 
@@ -165,7 +166,7 @@ export function ComfortMap({
     });
 
     map.addControl(new NavigationControl({ visualizePitch: true }), "top-left");
-    map.addControl(new AttributionControl({ compact: false }), "bottom-right");
+    if (!managed) map.addControl(new AttributionControl({ compact: false }), "bottom-right");
     const pending = window.setTimeout(() => setSlowStart(true), 1800);
     map.once("load", () => {
       window.clearTimeout(pending);
@@ -216,6 +217,35 @@ export function ComfortMap({
     updateMarker(destinationMarkerRef, map, endpoints.destination?.point ?? destination, "destination");
     updateMarker(originPinRef, map, endpoints.origin?.gapMeters ? origin : null, "origin", true);
     updateMarker(destinationPinRef, map, endpoints.destination?.gapMeters ? destination : null, "destination", true);
+
+    const start = originMarkerRef.current;
+    const pin = originPinRef.current;
+    const gap = endpoints.origin?.gapMeters;
+    if (!start || !pin || !gap) return;
+
+    const dot = start.getElement();
+    const ring = pin.getElement();
+    const layout = () => {
+      const point = map.project(start.getLngLat());
+      const { clientWidth, clientHeight } = map.getContainer();
+      // Keep the original pin visible when panning the walk start off screen.
+      const group = point.x >= 0 && point.x <= clientWidth && point.y >= 0 && point.y <= clientHeight
+        && groupStartPin(point, map.project(pin.getLngLat()), ring.hidden);
+      if (group === ring.hidden) return;
+      ring.hidden = group;
+      dot.classList.toggle("route-marker-grouped", group);
+      dot.setAttribute("aria-label", group ? `Walk start, about ${gap} m from selected origin` : "Origin");
+    };
+    layout();
+    map.on("move", layout);
+    map.on("resize", layout);
+    return () => {
+      map.off("move", layout);
+      map.off("resize", layout);
+      ring.hidden = false;
+      dot.classList.remove("route-marker-grouped");
+      dot.setAttribute("aria-label", "Origin");
+    };
   }, [origin, destination, endpoints]);
 
   useEffect(() => {
@@ -347,8 +377,9 @@ export function ComfortMap({
 
       if (boundsGeometry) {
         const { clientWidth, clientHeight } = map.getContainer();
-        // Leave space for the controls, both markers and wrapped provider credits.
-        if (clientHeight < 150 || clientWidth < 190) return;
+        // On compact maps the credit rail is outside the drawable viewport.
+        const rail = managed && map.getContainer().parentElement!.clientHeight > clientHeight;
+        if (clientHeight < (rail ? 120 : 150) || clientWidth < 190) return;
         const pad = clientWidth < 460 ? 44 : 68;
         if (editing) {
           const selected = editing === "origin" ? origin : destination;
@@ -361,8 +392,8 @@ export function ComfortMap({
               .extend([point.longitude, point.latitude]);
             for(const focus of references?.focus ?? []) bounds.extend(focus);
             if (editing === "origin" && missedMeeting) bounds.extend([missedMeeting.longitude, missedMeeting.latitude]);
-            const top = Math.min(96, clientHeight * 0.36);
-            const bottom = Math.min(82, clientHeight * 0.33);
+            const top = rail ? Math.min(90, clientHeight * 0.55) : Math.min(96, clientHeight * 0.36);
+            const bottom = rail ? 28 : Math.min(82, clientHeight * 0.33);
             map.fitBounds(bounds, { padding: { top, bottom, left: 72, right: 72 },
               duration: 0, maxZoom: 19, pitch: 0 });
           }
@@ -380,8 +411,9 @@ export function ComfortMap({
         if (destination) bounds.extend([destination.longitude, destination.latitude]);
         const narrow = clientWidth <= 575;
         // The weather header is still present when route details shrink the map.
-        const top = narrow && clientHeight >= 285 ? 168 : Math.min(108, clientHeight * 0.48);
-        const bottom = Math.min(narrow ? 83 : 64, clientHeight - top - 24);
+        const top = narrow && clientHeight >= (rail ? 241 : 285)
+          ? 168 : Math.min(108, clientHeight * (rail ? 0.56 : 0.48));
+        const bottom = Math.min(rail ? 32 : narrow ? 83 : 64, clientHeight - top - 24);
         const extra = 0.07 * clientWidth;
         map.fitBounds(bounds as LngLatBoundsLike, {
           padding: { top, right: pad + extra, bottom, left: pad + extra },
@@ -805,7 +837,7 @@ export function ComfortMap({
         .extend([focusCoordinate.meeting.longitude,focusCoordinate.meeting.latitude]);
       const frameMeeting=()=>{
         const {clientWidth:w,clientHeight:h}=map.getContainer();
-        if (w<190 || h<150) return;
+        if (w<190 || h<120) return;
         map.fitBounds(bounds,{padding:{top:Math.min(116,h*.36),bottom:Math.min(84,h*.30),
           left:Math.min(76,w*.2),right:Math.min(120,w*.3)},maxZoom:18,duration:0});
       };
@@ -822,7 +854,7 @@ export function ComfortMap({
       // The sheet can resize after the map first fits the selected pin.
       const frameInspection=()=>{
         const {clientWidth:w,clientHeight:h}=map.getContainer();
-        if (w<190 || h<150)return;
+        if (w<190 || h<120)return;
         const compact=w<490;
         map.fitBounds(bounds,{padding:{top:Math.min(112,h*.34),bottom:Math.min(85,h*.31),
           left:Math.min(64,w*.2),right:Math.min(compact?130:88,w*.34)},
@@ -844,9 +876,10 @@ export function ComfortMap({
     <div className="map-shell" data-selection-mode={selectionMode}>
       <div
         ref={containerRef}
-        className="map-canvas"
+        className={managed ? "map-canvas managed-map" : "map-canvas"}
         aria-label={`Interactive ${PUBLIC_PRODUCT_NAME} walking map`}
       />
+      {managed && <MapCredits loaded={loaded} extra={mapOptions.attribution} />}
       {!editing && <div className="map-dimension" role="group" aria-label="Map view">
         <button type="button" title="Flat street map" aria-label="2D street map"
           aria-pressed={!enabled3D} onClick={() => { setEnabled3D(false); setModelState("loading"); }}>
@@ -917,6 +950,7 @@ function updateMarker(
   }
   if (!markerRef.current) {
     const markerElement = document.createElement("div");
+    markerElement.setAttribute("role", "img");
     markerElement.className = `route-marker route-marker-${kind}${pin ? " route-marker-pin" : ""}`;
     const label = kind === "origin" ? "Origin" : "Destination";
     if (draft) markerElement.classList.add("route-marker-draft");

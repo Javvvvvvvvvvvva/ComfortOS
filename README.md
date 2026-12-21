@@ -9,17 +9,39 @@
 <p align="center">
   <a href="https://ahhway.com/"><strong>Open Ahhway</strong></a> &nbsp; · &nbsp;
   <a href="#one-walk-four-departure-times">Routing case study</a> &nbsp; · &nbsp;
-  <a href="docs/analysis/V30_MOBILE_VALIDATION.md">Mobile tests</a> &nbsp; · &nbsp;
+  <a href="#on-a-phone">Mobile gallery</a> &nbsp; · &nbsp;
+  <a href="docs/analysis/V32_MOBILE_VALIDATION.md">v32 checks</a> &nbsp; · &nbsp;
   <a href="#run-locally">Run locally</a>
 </p>
 
-[![Ahhway v30: a green walk from Seattle Central Library to Pike Place Market on a 3D street map, with route details and uncertainty in a side panel](docs/assets/v30/desktop-return.png)](https://ahhway.com/)
+[![Ahhway v32: a green walking route across downtown Seattle in 3D. The panel flags a 37 m gap between the selected pin and the start of the walk.](docs/assets/v32/desktop-route.png)](https://ahhway.com/)
 
-*Seattle Central Library to Pike Place Market · v30 web app · Controlled local capture with open map data and a test forecast. The live map, weather and route can differ.*
+*Seattle Central Library to Pike Place Market · v32 web app. These screenshots use open map data, a test forecast and a deliberate 37 m start offset. They are not live Mapbox results.*
 
 **Designed and built by [@Javvvvvvvvvvvva](https://github.com/Javvvvvvvvvvvva).** I started Ahhway with a question: would I walk one block farther to spend less time in the sun? I built the map interface, the route comparison engine and the pipeline that makes building geometry usable during a search.
 
-**Ahhway** is the public web app. **ComfortOS** is the engine and the name of this repository. This is the **v30 source**, including the web app, routing and weather services, 3D map, public walking datasets, build tools and tests. Production credentials and private infrastructure are not included.
+**Ahhway** is the public web app. **ComfortOS** is the engine and the name of this repository. This is the **v32 source**, including the web app, routing and weather services, 3D map, public walking datasets, build tools and tests. Production credentials and private infrastructure are not included.
+
+## On a phone
+
+**Two places can look like one dot.** On a small screen, the pin you choose and the street where walking directions begin can be only a few pixels apart. In v32 I use a double ring at the walk start when the markers would overlap. Zoom in to see the two points, or tap **Adjust start** to frame both. The time estimate excludes the gap.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><strong>01 · Plan in 3D</strong><br><sub>Pixel 7 · Chrome</sub></td>
+    <td width="33%" valign="top"><strong>02 · See the gap</strong><br><sub>iPhone 15 · WebKit</sub></td>
+    <td width="33%" valign="top"><strong>03 · Zoom in</strong><br><sub>Pixel 7 · Chrome</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/assets/v32/pixel-route.png" width="100%" alt="Seattle walk in 3D with a double-ring start marker and a 12-minute route card"></td>
+    <td valign="top"><img src="docs/assets/v32/iphone-flat.png" width="100%" alt="2D overview showing the Adjust start control and the 37 m gap outside the timed walk"></td>
+    <td valign="top"><img src="docs/assets/v32/pixel-zoom.png" width="100%" alt="Zoomed street map with the filled route start and hollow selected pin separated, with no line between them"></td>
+  </tr>
+</table>
+
+**Try it:** open [ahhway.com](https://ahhway.com/), search for two public places and select **Find the nicer way**. Tap **Why this one?** to inspect a recommendation. Location access is optional. Ahhway is a pre-walk planner, not a background navigation service.
+
+[More screens and test results](docs/analysis/V32_MOBILE_VALIDATION.md) · Captured in mobile browser profiles, not on physical phones.
 
 ## One walk, four departure times
 
@@ -33,27 +55,6 @@
 | Night | No direct sun | No direct sun | Fastest |
 
 These are **route-line estimates** from an earlier [three-city routing benchmark, §16](docs/analysis/STAGE_9_6_MANAGED_ROUTING_VALIDATION.md), not measured shade on a specific sidewalk. For the benchmark's subsequent wind-unit correction, see the [readiness audit](docs/analysis/STAGE_10_MVP_READINESS_AUDIT.md).
-
-## On a phone
-
-The map stays visible while you inspect the recommendation. Tap **Why this one?** to see the evidence behind it. In this Seattle run, only one candidate could be evaluated, so Ahhway kept the fastest walk.
-
-<table>
-  <tr>
-    <td width="33%" valign="top"><strong>01 · See the route</strong><br><sub>iPhone 15 profile · WebKit</sub></td>
-    <td width="33%" valign="top"><strong>02 · Switch to 2D</strong><br><sub>Pixel 7 profile · Chrome</sub></td>
-    <td width="33%" valign="top"><strong>03 · Check the evidence</strong><br><sub>Pixel 7 profile · Chrome</sub></td>
-  </tr>
-  <tr>
-    <td valign="top"><img src="docs/assets/v30/iphone-route.png" width="100%" alt="Seattle route on a tilted map with both endpoint markers and a 12-minute walking card"></td>
-    <td valign="top"><img src="docs/assets/v30/pixel-flat.png" width="100%" alt="The same Seattle walking route in a flat street view"></td>
-    <td valign="top"><img src="docs/assets/v30/pixel-why.png" width="100%" alt="Expanded explanation showing heat, rain, model confidence and unknown sidewalk shade"></td>
-  </tr>
-</table>
-
-**Try it:** open [ahhway.com](https://ahhway.com/), search for two public places and select **Find the nicer way**. Location access is optional. Ahhway is a pre-walk planner, not a background navigation service.
-
-[Mobile validation and landscape screenshots](docs/analysis/V30_MOBILE_VALIDATION.md) · Captured in browser profiles, not on physical phones.
 
 ## The 47 meters I left off the map
 
@@ -84,7 +85,7 @@ The live routing responses did **not** shrink those gaps. I kept the selected pi
 | :--- | :--- | :--- |
 | [Managed walking benchmark](docs/analysis/STAGE_9_6_MANAGED_ROUTING_VALIDATION.md) | **272 / 272** comparisons completed | Phoenix, Seattle and Minneapolis; routing completion, not recommendation accuracy |
 | [Building archive](docs/analysis/STAGE_11_NATIONWIDE_DATA_ACTIVATION.md) | **186,043,651** building features in **20,758** partitions | Manifests for 50 states and DC; not proof of sidewalk coverage |
-| [v30 release checks](docs/analysis/V30_MOBILE_VALIDATION.md) | **393 / 393** automated tests passed | Public source checkout, plus browser checks on a separate v30 build for three mobile profiles |
+| [v32 checks](docs/analysis/V32_MOBILE_VALIDATION.md) | **396 / 396** automated tests passed | Four mobile browser profiles and desktop; see the report for separate lint findings and device limits |
 
 A forecast cannot confirm ice, snow clearance or whether a covered path is open. Building shadows do not establish which side of the street someone will walk on. Ahhway estimates comfort, not safety or accessibility.
 
@@ -102,24 +103,24 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). Configure your own providers using [.env.example](.env.example) before using live search, routing or weather. Keep private credentials on the server. For managed maps, use a separate, origin-restricted public browser token. Never commit your local settings.
 
-### Verify v30 without live provider calls
+### Verify v32 without live provider calls
 
 From a fresh checkout with dependencies installed, run:
 
 ```bash
 npm run typecheck
-npm run lint
 npm test
 npm run release:audit-secrets
 npm run build
 node --import tsx scripts/smoke-built-worker.mjs
 node --import tsx scripts/verify-walk-areas.ts dist/client
+npm run lint
 ```
 
-The worker check uses test providers. The walking data check reads the bundled files for 153 public route pairs across 51 jurisdictions. In the release run, 50 of 306 pins had an optional nearby target and 256 remained unknown. A target is not a verified entrance. See [how v30 checks gaps](docs/decisions/ADR-058-original-gap-review.md).
+The worker check uses test providers. The walking data check reads the bundled files for 153 public route pairs across 51 jurisdictions. In the v32 run, 50 of 306 pins had an optional nearby target and 256 remained unknown. A target is not a verified entrance. See [how Ahhway checks gaps](docs/decisions/ADR-058-original-gap-review.md). Lint is a separate check with [open findings](docs/analysis/V32_MOBILE_VALIDATION.md#source-checks).
 
 [Architecture](docs/architecture/ARCHITECTURE_SPEC_V1.md) · [Design](docs/design/DESIGN_GUIDELINES.md) · [Decision records](docs/decisions/README.md) · [Why a PWA](docs/decisions/ADR-036-pwa-first-public-release.md) · [Tests](tests/)
 
 ---
 
-**Capture credits:** [OpenFreeMap](https://openfreemap.org/) · © [OpenMapTiles](https://openmaptiles.org/) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The local gallery uses a custom basemap. See [live data sources](https://ahhway.com/data-sources), [coverage](https://ahhway.com/coverage) and [privacy](https://ahhway.com/privacy) for the public app.
+**Capture credits:** [OpenFreeMap](https://openfreemap.org/) · © [OpenMapTiles](https://openmaptiles.org/) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The screenshots show the public app's attribution controls over locally rendered test tiles. See [live data sources](https://ahhway.com/data-sources), [coverage](https://ahhway.com/coverage) and [privacy](https://ahhway.com/privacy) for the public app.

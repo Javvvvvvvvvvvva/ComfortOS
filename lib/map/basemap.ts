@@ -15,13 +15,21 @@ export function isPublicTileToken(token: string | undefined): token is string {
 
 const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
+// Keep the raster source metadata and the responsive map control in sync.
+export const mapCredits = {
+  home: "https://www.mapbox.com/",
+  logo: "/brand/mapbox-logo-black.png",
+  mapbox: ["© Mapbox", "https://www.mapbox.com/about/maps/"],
+  osm: ["© OpenStreetMap", "https://www.openstreetmap.org/about"],
+  feedback: ["Improve this map", "https://www.mapbox.com/map-feedback/"],
+  buildings: ["© Overture Maps Foundation", "/data-sources"],
+} as const;
+
 const MAPBOX_CREDIT =
-  '<span class="map-credits">' +
-  '<a href="https://www.mapbox.com/" target="_blank" rel="noopener noreferrer"><img src="/brand/mapbox-logo-black.png" alt="Mapbox"></a>' +
-  '<span><a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener noreferrer">© Mapbox</a> ' +
-  '<a href="https://www.openstreetmap.org/about" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a> ' +
-  '<a href="https://www.mapbox.com/map-feedback/" target="_blank" rel="noopener noreferrer">Improve this map</a> ' +
-  '<a href="/data-sources" target="_blank" rel="noopener noreferrer">© Overture Maps Foundation</a></span></span>';
+  `<a href="${mapCredits.home}" target="_blank" rel="noopener noreferrer"><img src="${mapCredits.logo}" alt="Mapbox"></a> ` +
+  [mapCredits.mapbox, mapCredits.osm, mapCredits.feedback, mapCredits.buildings]
+    .map(([label, href]) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+    .join(" ");
 
 export function createBasemapStyle(options: BasemapStyleOptions): StyleSpecification {
   const mode = normalizeBasemapProvider(options.provider, options.tileUrlTemplate);

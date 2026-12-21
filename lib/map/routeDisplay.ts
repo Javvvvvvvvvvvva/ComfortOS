@@ -31,6 +31,16 @@ function endpoint(pin: Coordinate | null, position?: [number, number]) {
   return { point, gapMeters: offset !== null && offset >= SHOW_GAP_METERS ? Math.round(offset) : null };
 }
 
+// In CSS pixels the two radii plus the pin's white outline occupy 20px.
+// Allow for marker rounding, then separate a little later to avoid zoom flicker.
+export function groupStartPin(
+  start: { x: number; y: number },
+  pin: { x: number; y: number },
+  grouped: boolean,
+) {
+  return Math.hypot(start.x - pin.x, start.y - pin.y) < (grouped ? 26 : 23);
+}
+
 export function routeEndpoints(
   geometry: LineStringGeometry | null,
   origin: Coordinate | null,
