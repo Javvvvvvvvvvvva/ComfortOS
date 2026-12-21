@@ -40,7 +40,7 @@ An initial Pixel capture caught the loading notice. The rerun waited for it to c
 
 ## Source checks
 
-The GitHub snapshot retains the deployed v32 application code. [Local verification commands](../../README.md#verify-v32-without-live-provider-calls)
+These results describe the [v32 snapshot](https://github.com/Javvvvvvvvvvvva/ComfortOS/tree/a2cc9ae544d1237bc7404584ab339c4fbdd97d3d#verify-v32-without-live-provider-calls). The three lint findings below were resolved in [v33](../../README.md#verify-v33-without-live-provider-calls).
 
 | Check | Result |
 | :--- | :--- |

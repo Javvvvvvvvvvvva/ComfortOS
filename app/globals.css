@@ -111,7 +111,8 @@ input:focus-visible,
   flex-wrap: wrap;
   gap: 0 6px;
 }
-.map-credits img { display: block; height: 30px; width: auto; max-width: none; }
+.map-credits picture { display: block; height: 30px; aspect-ratio: 800 / 180; }
+.map-credits img { display: block; height: 100%; width: 100%; }
 .map-credits a:hover { text-decoration: underline; }
 .map-credits :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .map-credits button {
@@ -168,7 +169,7 @@ input:focus-visible,
     }
     .map-credits > a, .map-credits > span { padding: 0; background: transparent; }
     .map-credits > a { display: flex; align-items: center; height: 100%; }
-    .map-credits img { height: 23px; }
+    .map-credits picture { height: 23px; }
   }
   @container (width < 640px) {
     .map-credits > button { display: grid; }
@@ -184,7 +185,7 @@ input:focus-visible,
   }
   @container (width < 325px) {
     .map-credits { padding-left: 5px; gap: 1px; }
-    .map-credits img { height: 20px; }
+    .map-credits picture { height: 20px; }
     .map-rights { gap: 3px; }
   }
 }

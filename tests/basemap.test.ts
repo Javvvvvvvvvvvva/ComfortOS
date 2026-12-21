@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MapCredits } from "@/components/MapCredits";
 import {
   createBasemapStyle,
+  mapCredits,
 } from "@/lib/map/basemap";
 import { publicMapToken } from "@/lib/map/tilePolicy";
 import { GET as retiredTiles } from "@/app/api/map/tiles/[z]/[x]/[y]/route";
@@ -47,6 +48,15 @@ test("managed maps never use a custom proxy or replace mandatory credits with cu
   assert.ok(source.type === "raster");
   assert.doesNotMatch(JSON.stringify(source.tiles), /tiles\.invalid|api\/map\/tiles/);
   assert.match(source.attribution ?? "", /Mapbox.*OpenStreetMap.*Improve this map.*Additional credit/);
+});
+
+test("map credits reserve the original logo ratio and expose a named, dismissible dialog", () => {
+  const html = renderToStaticMarkup(createElement(MapCredits, { loaded: true }));
+  assert.ok(html.includes(`<picture><img src="${mapCredits.logo}" alt="Mapbox" width="800" height="180"`));
+  const label = html.match(/<dialog[^>]*aria-labelledby="([^"]+)"/)?.[1];
+  assert.ok(label && html.includes(`<h2 id="${label}">Map credits</h2>`));
+  assert.doesNotMatch(html, /<dialog[^>]*\b(?:role|tabindex)=/i);
+  assert.match(html, /<button type="button" aria-label="Close map credits"/);
 });
 
 test("managed map credits keep the logo and feedback outside the disclosure, with all links inside", () => {

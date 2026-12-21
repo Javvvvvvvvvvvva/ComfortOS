@@ -10,7 +10,7 @@
   <a href="https://ahhway.com/"><strong>Open Ahhway</strong></a> &nbsp; · &nbsp;
   <a href="#one-walk-four-departure-times">Routing case study</a> &nbsp; · &nbsp;
   <a href="#on-a-phone">Mobile gallery</a> &nbsp; · &nbsp;
-  <a href="docs/analysis/V32_MOBILE_VALIDATION.md">v32 checks</a> &nbsp; · &nbsp;
+  <a href="#verify-v33-without-live-provider-calls">v33 checks</a> &nbsp; · &nbsp;
   <a href="#run-locally">Run locally</a>
 </p>
 
@@ -20,7 +20,7 @@
 
 **Designed and built by [@Javvvvvvvvvvvva](https://github.com/Javvvvvvvvvvvva).** I started Ahhway with a question: would I walk one block farther to spend less time in the sun? I built the map interface, the route comparison engine and the pipeline that makes building geometry usable during a search.
 
-**Ahhway** is the public web app. **ComfortOS** is the engine and the name of this repository. This is the **v32 source**, including the web app, routing and weather services, 3D map, public walking datasets, build tools and tests. Production credentials and private infrastructure are not included.
+**Ahhway** is the public web app. **ComfortOS** is the engine and the name of this repository. This is the **v33 source**, including the web app, routing and weather services, 3D map, public walking datasets, build tools and tests. Production credentials and private infrastructure are not included.
 
 ## On a phone
 
@@ -85,7 +85,7 @@ The live routing responses did **not** shrink those gaps. I kept the selected pi
 | :--- | :--- | :--- |
 | [Managed walking benchmark](docs/analysis/STAGE_9_6_MANAGED_ROUTING_VALIDATION.md) | **272 / 272** comparisons completed | Phoenix, Seattle and Minneapolis; routing completion, not recommendation accuracy |
 | [Building archive](docs/analysis/STAGE_11_NATIONWIDE_DATA_ACTIVATION.md) | **186,043,651** building features in **20,758** partitions | Manifests for 50 states and DC; not proof of sidewalk coverage |
-| [v32 checks](docs/analysis/V32_MOBILE_VALIDATION.md) | **396 / 396** automated tests passed | Four mobile browser profiles and desktop; see the report for separate lint findings and device limits |
+| [v33 checks](#verify-v33-without-live-provider-calls) | **397 / 397** automated tests passed | No ESLint errors or warnings. Four mobile browser profiles and desktop, not physical devices. |
 
 A forecast cannot confirm ice, snow clearance or whether a covered path is open. Building shadows do not establish which side of the street someone will walk on. Ahhway estimates comfort, not safety or accessibility.
 
@@ -103,7 +103,9 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). Configure your own providers using [.env.example](.env.example) before using live search, routing or weather. Keep private credentials on the server. For managed maps, use a separate, origin-restricted public browser token. Never commit your local settings.
 
-### Verify v32 without live provider calls
+### Verify v33 without live provider calls
+
+The [map credits sheet](components/MapCredits.tsx) supports Escape, a labeled close button and tapping outside. It uses native dismissal where supported, with a fallback for older WebKit. The original Mapbox image reserves its space before loading. These changes resolve the [three v32 lint findings](docs/analysis/V32_MOBILE_VALIDATION.md#source-checks) without changing the route or the pin coordinates.
 
 From a fresh checkout with dependencies installed, run:
 
@@ -114,10 +116,10 @@ npm run release:audit-secrets
 npm run build
 node --import tsx scripts/smoke-built-worker.mjs
 node --import tsx scripts/verify-walk-areas.ts dist/client
-npm run lint
+npm run lint -- --max-warnings 0
 ```
 
-The worker check uses test providers. The walking data check reads the bundled files for 153 public route pairs across 51 jurisdictions. In the v32 run, 50 of 306 pins had an optional nearby target and 256 remained unknown. A target is not a verified entrance. See [how Ahhway checks gaps](docs/decisions/ADR-058-original-gap-review.md). Lint is a separate check with [open findings](docs/analysis/V32_MOBILE_VALIDATION.md#source-checks).
+The worker check uses test providers. The walking data check reads the bundled files for 153 public route pairs across 51 jurisdictions. In the v33 run, 50 of 306 pins had an optional nearby target and 256 remained unknown. A target is not a verified entrance. See [how Ahhway checks gaps](docs/decisions/ADR-058-original-gap-review.md).
 
 [Architecture](docs/architecture/ARCHITECTURE_SPEC_V1.md) · [Design](docs/design/DESIGN_GUIDELINES.md) · [Decision records](docs/decisions/README.md) · [Why a PWA](docs/decisions/ADR-036-pwa-first-public-release.md) · [Tests](tests/)
 

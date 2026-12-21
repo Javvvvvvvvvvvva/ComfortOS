@@ -14,6 +14,21 @@ export function MapCredits({ extra, loaded }: { extra?: string; loaded: boolean 
   const title = useId();
 
   useEffect(() => {
+    const sheet = dialog.current;
+    if (!sheet) return;
+    if ("closedBy" in sheet) {
+      sheet.closedBy = "any";
+      return;
+    }
+    // Older WebKit lacks native light dismissal. Backdrop clicks target the dialog itself.
+    const dismissBackdrop = (event: MouseEvent) => {
+      if (event.target === sheet) sheet.close();
+    };
+    sheet.addEventListener("click", dismissBackdrop);
+    return () => sheet.removeEventListener("click", dismissBackdrop);
+  }, []);
+
+  useEffect(() => {
     // OSM attribution must be visible at startup, not just discoverable in a menu.
     if (!loaded || !intro) return;
     let timer: number;
@@ -32,7 +47,9 @@ export function MapCredits({ extra, loaded }: { extra?: string; loaded: boolean 
   return (
     <div className="map-credits" data-intro={intro}>
       <a href={mapCredits.home} target="_blank" rel="noopener noreferrer">
-        <img src={mapCredits.logo} alt="Mapbox" />
+        <picture>
+          <img src={mapCredits.logo} alt="Mapbox" width={800} height={180} />
+        </picture>
       </a>
       <span>
         <span className="map-rights">
@@ -49,8 +66,7 @@ export function MapCredits({ extra, loaded }: { extra?: string; loaded: boolean 
         onClick={() => dialog.current?.showModal()}>
         <Info size={21} aria-hidden="true" />
       </button>
-      <dialog ref={dialog} aria-labelledby={title} className="credit-sheet"
-        onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+      <dialog ref={dialog} aria-labelledby={title} className="credit-sheet">
         <div>
           <header>
             <h2 id={title}>Map credits</h2>
